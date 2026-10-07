@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     # API
     api_prefix: str = "/api/v1"
 
+    # 数据库：开发默认 SQLite，生产用 PostgreSQL（Docker）
+    # 例：postgresql+asyncpg://themis:themis@localhost:5432/themis
+    database_url: str = "sqlite+aiosqlite:///./themis.db"
+
+    # 存储：ROI 图片等对象存储，开发本地目录，生产 MinIO
+    storage_backend: str = "local"  # local | minio
+    storage_local_dir: str = "./data/roi"
+    minio_endpoint: str = "localhost:9000"
+    minio_access_key: str = "themis"
+    minio_secret_key: str = "themis123"
+    minio_bucket: str = "themis"
+
     # 跨域（前端开发服务器地址）
     cors_origins: list[str] = [
         "http://localhost:5173",

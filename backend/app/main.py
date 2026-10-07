@@ -4,17 +4,18 @@
 """
 
 from contextlib import asynccontextmanager
-from datetime import datetime
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func, select
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
+from app.core.db import get_session_factory, init_db
 from app.core.logging import setup_logging
-from app.data.mock_seed import seed
-from app.data.mock_store import store
-from app.inference.mock_engine import get_engine
+from app.models import InspectionRecord
+from app.services import inference as inference_service
+from app.services import records as record_service
 
 settings = get_settings()
 setup_logging(debug=settings.debug)
@@ -22,27 +23,14 @@ setup_logging(debug=settings.debug)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时生成 mock 数据并预推理，保证首屏即有完整数据。"""
-    seed(store)
-    now = datetime.now().isoformat(timespec="seconds")
-    for record in store.all_records():
-        engine = get_engine(record["scenario"])
-        for roi in store.rois_of(record["id"]):
-            result = engine.predict(record["scenario"], roi)
-            store.add_result(
-                record["id"],
-                {
-                    "record_id": record["id"],
-                    "model_version": engine.name,
-                    "category": result.category,
-                    "category_name": result.category_name,
-                    "confidence": result.confidence,
-                    "bbox": result.bbox,
-                    "is_defect": result.is_defect,
-                    "inferred_at": now,
-                },
-            )
-        record["status"] = "inferred"
+    """启动时建表、seed mock 数据并预推理，保证首屏即有完整数据。"""
+    await init_db()
+    factory = get_session_factory()
+    async with factory() as db:
+        count = await db.scalar(select(func.count()).select_from(InspectionRecord))
+        if not count:
+            await record_service.seed_records(db)
+            await inference_service.pre_infer_all(db)
     yield
 
 

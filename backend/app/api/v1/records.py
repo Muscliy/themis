@@ -1,52 +1,35 @@
-"""数据管理 API（mock 数据，真实分页 / 筛选 / 排序逻辑）。"""
+"""数据管理 API（真实数据库）。"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.mock_store import store
-from app.domain.defect_registry import SCENARIOS, defect_name, defects_of
+from app.adapters.base import get_adapter
+from app.core.db import get_db
+from app.domain.defect_registry import SCENARIOS
+from app.models import ROI
 from app.schemas.common import ApiResponse, ok
+from app.services import inference as inference_service
+from app.services import records as record_service
+from app.storage.base import get_storage
 
 router = APIRouter()
 
 
-class RecordCreate(BaseModel):
-    board_serial: str = Field(..., min_length=1, description="板卡序列号")
-    scenario: str = Field(..., description="场景 pre_reflow / post_reflow")
-    defect_type: str = Field(..., description="缺陷类型 code")
-    part_ref: str = ""
-    line: str = "L1"
-    station_id: str = "AOI-01"
-    panel_id: str = ""
-
-
-def _roi_placeholder_svg(roi: dict, record: dict) -> str:
-    """生成 ROI 占位图（模拟裁剪图 + 缺陷框）。"""
-    w, h = roi["w"], roi["h"]
-    label = defect_name(record["scenario"], record["defect_type"])
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
-        f'viewBox="0 0 {w} {h}">'
-        f'<rect width="100%" height="100%" fill="#263340"/>'
-        f'<rect x="{w * 0.12:.0f}" y="{h * 0.12:.0f}" width="{w * 0.76:.0f}" '
-        f'height="{h * 0.76:.0f}" fill="none" stroke="#E24B4A" stroke-width="2" '
-        f'stroke-dasharray="6 4"/>'
-        f'<text x="50%" y="50%" fill="#F7C1C1" font-size="{max(12, min(w, h) // 8)}" '
-        f'text-anchor="middle" dominant-baseline="central">{label}</text>'
-        f'</svg>'
-    )
+class RecordImport(BaseModel):
+    vendor: str = "generic_json"
+    payload: dict = Field(..., description="厂商原始数据")
 
 
 @router.get("/meta", response_model=ApiResponse)
-def meta() -> ApiResponse:
-    """场景与缺陷字典（供前端筛选下拉使用）。"""
+async def meta() -> ApiResponse:
     return ok(data={"scenarios": SCENARIOS})
 
 
 @router.get("", response_model=ApiResponse)
-def list_records(
+async def list_records(
     scenario: str | None = None,
     defect_type: str | None = None,
     line: str | None = None,
@@ -56,8 +39,10 @@ def list_records(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     sort: str = "-detected_at",
+    db: AsyncSession = Depends(get_db),
 ) -> ApiResponse:
-    data = store.list_records(
+    data = await record_service.list_records(
+        db,
         scenario=scenario,
         defect_type=defect_type,
         line=line,
@@ -72,58 +57,36 @@ def list_records(
 
 
 @router.get("/{record_id}", response_model=ApiResponse)
-def get_record(record_id: int) -> ApiResponse:
-    record = store.get_record(record_id)
-    if record is None:
+async def get_record(record_id: int, db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    detail = await record_service.get_record_detail(db, record_id)
+    if detail is None:
         raise HTTPException(status_code=404, detail="记录不存在")
-    return ok(
-        data={
-            "record": record,
-            "rois": store.rois_of(record_id),
-            "results": store.results_of(record_id),
-        }
-    )
+    results = await inference_service.list_results(db, record_id=record_id)
+    detail["results"] = results["items"]
+    return ok(data=detail)
 
 
 @router.post("", response_model=ApiResponse)
-def create_record(payload: RecordCreate) -> ApiResponse:
-    if payload.scenario not in SCENARIOS:
-        raise HTTPException(status_code=400, detail="未知场景")
-    if payload.defect_type not in [d["code"] for d in defects_of(payload.scenario)]:
-        raise HTTPException(status_code=400, detail="缺陷类型不属于该场景")
-    record = store.add_record(
-        {
-            "board_serial": payload.board_serial,
-            "panel_id": payload.panel_id,
-            "scenario": payload.scenario,
-            "station_id": payload.station_id,
-            "line": payload.line,
-            "defect_type": payload.defect_type,
-            "defect_name": defect_name(payload.scenario, payload.defect_type),
-            "part_ref": payload.part_ref,
-            "detected_at": None,
-            "status": "pending",
-        }
-    )
-    store.add_roi(
-        {
-            "record_id": record["id"],
-            "x": 100,
-            "y": 100,
-            "w": 120,
-            "h": 120,
-            "defect_type": payload.defect_type,
-        }
-    )
-    return ok(data=record)
+async def import_records(
+    payload: RecordImport, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    adapter = get_adapter(payload.vendor)
+    canonicals = adapter.parse(payload.payload)
+    if not canonicals:
+        raise HTTPException(status_code=400, detail="无有效记录")
+    created = [await record_service.create_record(db, c) for c in canonicals]
+    return ok(data={"created": len(created), "records": created})
 
 
 @router.get("/{record_id}/rois/{roi_id}/image")
-def roi_image(record_id: int, roi_id: int) -> Response:
-    record = store.get_record(record_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="记录不存在")
-    roi = store.rois.get(roi_id)
-    if roi is None or roi["record_id"] != record_id:
+async def roi_image(
+    record_id: int, roi_id: int, db: AsyncSession = Depends(get_db)
+) -> Response:
+    roi = await db.get(ROI, roi_id)
+    if roi is None or roi.record_id != record_id:
         raise HTTPException(status_code=404, detail="ROI 不存在")
-    return Response(content=_roi_placeholder_svg(roi, record), media_type="image/svg+xml")
+    storage = get_storage()
+    data = await storage.get(roi.image_key)
+    if data is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return Response(content=data, media_type="image/svg+xml")

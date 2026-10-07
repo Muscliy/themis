@@ -80,19 +80,21 @@
 
 ---
 
-## Phase 2 · 数据管理模块 —— 当前阶段
+## Phase 2 · 数据管理模块 —— 已完成 ✅
 
-- [ ] 领域模型与数据库表（SQLAlchemy 2.0 + Alembic 迁移）
-- [ ] 数据库接入：开发 SQLite / 生产 PostgreSQL（Docker）
-- [ ] 设备适配器抽象（Canonical Schema + 至少 1 个 AOI 厂商适配器）
-- [ ] ROI 图片对象存储接入（本地文件回退 / MinIO）
-- [ ] 记录/ROI 上传、检索 API（真实数据库，替换内存 Store）
-- [ ] 前端数据管理页面（列表/筛选/详情，对接真实 API）
-- [ ] Docker Compose 基础设施（PostgreSQL + MinIO）
+- [x] 领域模型与数据库表（SQLAlchemy 2.0 + create_all 建表）
+- [x] 数据库接入：开发 SQLite / 生产 PostgreSQL（Docker）
+- [x] 设备适配器抽象（Canonical Schema + generic_json 适配器）
+- [x] ROI 图片对象存储接入（本地文件回退 / MinIO 预留）
+- [x] 记录/ROI 上传、检索 API（真实数据库，替换内存 Store）
+- [x] 前端数据管理页面（API 契约兼容，无需改动）
+- [x] Docker Compose 基础设施（PostgreSQL + MinIO + 前后端 Dockerfile）
+
+> 遗留：Alembic 迁移（当前用 create_all，生产迁移补充）；MinIO 生产实现（put/get 骨架已备）。
 
 ---
 
-## Phase 3 · 模型推理模块（推理服务分离）
+## Phase 3 · 模型推理模块（推理服务分离）—— 当前阶段
 
 - [ ] mock 推理服务（独立 FastAPI 服务，异步接口，可多实例模拟 4 台）
 - [ ] 主系统推理客户端 + 服务注册表 + 负载均衡（横向扩展）

@@ -2,11 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, health, inference, models, records, review, training
+from app.api.v1 import analytics, dashboard, health, inference, models, records, review, training
 
 api_router = APIRouter()
 
 api_router.include_router(health.router, tags=["health"])
+api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 api_router.include_router(records.router, prefix="/records", tags=["records"])
 api_router.include_router(inference.router, prefix="/inference", tags=["inference"])
 api_router.include_router(review.router, prefix="/reviews", tags=["review"])

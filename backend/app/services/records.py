@@ -27,6 +27,9 @@ def _to_dict(record: InspectionRecord) -> dict:
         "part_ref": record.part_ref,
         "detected_at": record.detected_at,
         "status": record.status,
+        "review_status": record.review_status,
+        "ai_confidence": record.ai_confidence,
+        "review_label": record.review_label,
     }
 
 

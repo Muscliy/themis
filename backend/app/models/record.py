@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 
 
 class InspectionRecord(Base):
-    """AOI 检测记录（含场景、缺陷、线体等元数据）。"""
+    """AOI 检测记录（含场景、缺陷、线体等元数据 + 复判状态）。"""
 
     __tablename__ = "inspection_records"
 
@@ -27,6 +27,17 @@ class InspectionRecord(Base):
     detected_at: Mapped[str] = mapped_column(String(32), index=True, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")
     created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+
+    # ---- 复判状态机：pending → submitted → auto_reviewed / pending_review → reviewed ----
+    review_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    # AI 复判结果
+    ai_category: Mapped[str] = mapped_column(String(64), default="")
+    ai_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    ai_is_defect: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 人工标注（review_label: confirmed / overkill / corrected）
+    review_label: Mapped[str] = mapped_column(String(16), default="")
+    review_category: Mapped[str] = mapped_column(String(64), default="")
+    reviewed_at: Mapped[str] = mapped_column(String(32), default="")
 
 
 class ROI(Base):

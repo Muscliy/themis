@@ -134,6 +134,26 @@ export interface ModelMetrics {
   samples: number
 }
 
+export interface ReviewRecord {
+  id: number
+  board_serial: string
+  panel_id: string
+  scenario: string
+  station_id: string
+  line: string
+  defect_type: string
+  defect_name: string
+  part_ref: string
+  detected_at: string
+  review_status: string
+  ai_category: string
+  ai_confidence: number
+  ai_is_defect: boolean
+  review_label: string
+  review_category: string
+  reviewed_at: string
+}
+
 // ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
@@ -171,6 +191,26 @@ export const api = {
   overkill: () => request<Overkill>('/analytics/overkill'),
 
   modelMetrics: () => request<ModelMetrics>('/analytics/model-metrics'),
+
+  pushNg: (payload: { vendor: string; payload: Record<string, unknown> }) =>
+    request<{ record_ids: number[]; count: number }>('/reviews/push', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  reviewQueue: (scenario?: string, page = 1, pageSize = 50) =>
+    request<{ items: ReviewRecord[]; total: number }>(
+      `/reviews/queue?page=${page}&page_size=${pageSize}${scenario ? `&scenario=${scenario}` : ''}`,
+    ),
+
+  reviewDetail: (id: number) =>
+    request<{ record: ReviewRecord; rois: RoiItem[] }>(`/reviews/${id}`),
+
+  submitLabel: (id: number, label: string, category = '') =>
+    request<ReviewRecord>(`/reviews/${id}/label`, {
+      method: 'POST',
+      body: JSON.stringify({ label, category }),
+    }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

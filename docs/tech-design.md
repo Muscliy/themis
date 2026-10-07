@@ -1,7 +1,7 @@
 # Themis 技术方案
 
 > 面向 AOI 场景的 AI 智能复判系统技术实现方案。
-> 版本：v0.1（MVP 骨架阶段）｜更新：2026-10-07
+> 版本：v0.2（推理/训练服务分离）｜更新：2026-10-07
 
 ---
 
@@ -12,16 +12,19 @@
 | 后端框架 | FastAPI | 异步、类型友好、自动 OpenAPI 文档 |
 | 后端校验 | Pydantic v2 | 数据校验、schema 定义 |
 | 依赖管理 | uv | `pyproject.toml` + `uv.lock`，可复现、快 |
-| ORM / 迁移 | SQLAlchemy 2.0 + Alembic | 预留，MVP 阶段引入 |
+| ORM / 迁移 | SQLAlchemy 2.0 + Alembic | Phase 2 引入（开发 SQLite / 生产 PostgreSQL） |
 | 任务队列 | ARQ + Redis | 推理/训练异步化（预留） |
-| 对象存储 | MinIO（S3 兼容） | 图片/模型/数据集（预留） |
+| 对象存储 | MinIO（S3 兼容） | 图片/模型/数据集（预留，开发本地回退） |
 | 模型仓库 | MLflow | 模型版本注册与实验追踪（预留） |
+| 容器化 | Docker + Compose | 可部署 Windows / Linux（预留） |
+| 推理服务 | 独立 GPU 服务 + 客户端 | 主系统异步调用，横向扩展（Phase 3） |
+| 训练服务 | 独立 GPU 服务 + 客户端 | 异步训练（Phase 5） |
 | 前端框架 | React 18 + TypeScript | 组件化 |
 | 构建 | Vite | 快、HMR |
 | 路由 | React Router | 左侧边栏 + 主页面布局 |
 | 状态 | Zustand | 轻量（预留） |
 | 请求 | TanStack Query | 服务端状态（预留） |
-| 图表 | ECharts | 缺陷 Pareto、趋势（预留） |
+| 图表 | ECharts | 缺陷 Pareto、趋势（已引入） |
 | 图像查看 | OpenSeadragon + Konva.js | ROI 缩放/标注（预留） |
 | 组件库 | Ant Design | 工业后台（模块填充阶段引入） |
 

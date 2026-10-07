@@ -1,0 +1,67 @@
+# Themis Docker Compose —— 可部署 Windows / Linux
+# 用法：docker compose -f deploy/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: themis-postgres
+    environment:
+      POSTGRES_USER: themis
+      POSTGRES_PASSWORD: themis
+      POSTGRES_DB: themis
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U themis"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: themis-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: themis
+      MINIO_ROOT_PASSWORD: themis123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ../backend
+    container_name: themis-backend
+    environment:
+      THEMIS_DATABASE_URL: postgresql+asyncpg://themis:themis@postgres:5432/themis
+      THEMIS_STORAGE_BACKEND: minio
+      THEMIS_MINIO_ENDPOINT: minio:9000
+      THEMIS_MINIO_ACCESS_KEY: themis
+      THEMIS_MINIO_SECRET_KEY: themis123
+      THEMIS_MINIO_BUCKET: themis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ../frontend
+    container_name: themis-frontend
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  pgdata:
+  miniodata:

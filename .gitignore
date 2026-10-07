@@ -25,6 +25,9 @@ uv.lock.orig
 *.log
 logs/
 data/
+*.db
+*.sqlite
+*.sqlite3
 models_cache/
 mlruns/
 

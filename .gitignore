@@ -1,0 +1,38 @@
+# ---- 依赖 / 构建产物 ----
+node_modules/
+dist/
+build/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- uv ----
+uv.lock.orig
+
+# ---- 环境与密钥 ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- 运行时数据 ----
+*.log
+logs/
+data/
+models_cache/
+mlruns/
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ---- WorkBuddy 本地数据（不入库）----
+.workbuddy/

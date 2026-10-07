@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.themis.frontend</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/xiaodao/WorkBuddy/Themis/frontend/node_modules/.bin/vite</string>
+        <string>preview</string>
+        <string>--host</string>
+        <string>0.0.0.0</string>
+        <string>--port</string>
+        <string>5173</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/xiaodao/WorkBuddy/Themis/frontend</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/xiaodao/WorkBuddy/Themis/logs/frontend.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/xiaodao/WorkBuddy/Themis/logs/frontend.err.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/xiaodao/.workbuddy/binaries/node/versions/22.22.2/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>

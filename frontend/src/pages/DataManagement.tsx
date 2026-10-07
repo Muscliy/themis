@@ -1,17 +1,265 @@
-import PagePlaceholder from '../components/PagePlaceholder'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  api,
+  scenarioLabel,
+  type RecordItem,
+  type RecordList,
+  type ScenarioMeta,
+  type DefectType,
+  type RoiItem,
+  type InferenceResultItem,
+} from '../api/client'
+
+interface Filters {
+  scenario: string
+  defect_type: string
+  line: string
+  part_ref: string
+  page: number
+}
+
+interface Detail {
+  record: RecordItem
+  rois: RoiItem[]
+  results: InferenceResultItem[]
+}
+
+const PAGE_SIZE = 10
 
 export default function DataManagement() {
+  const [meta, setMeta] = useState<Record<string, ScenarioMeta> | null>(null)
+  const [list, setList] = useState<RecordList | null>(null)
+  const [detail, setDetail] = useState<Detail | null>(null)
+  const [filters, setFilters] = useState<Filters>({
+    scenario: '',
+    defect_type: '',
+    line: '',
+    part_ref: '',
+    page: 1,
+  })
+
+  useEffect(() => {
+    api.recordsMeta().then((r) => setMeta(r.data?.scenarios ?? null))
+  }, [])
+
+  useEffect(() => {
+    api
+      .listRecords({ ...filters, page_size: PAGE_SIZE })
+      .then((r) => setList(r.data))
+  }, [filters])
+
+  const openDetail = useCallback((id: number) => {
+    api.getRecord(id).then((r) => setDetail(r.data))
+  }, [])
+
+  const defectOptions: DefectType[] = useMemo(() => {
+    if (!meta) return []
+    const scenarios = filters.scenario ? [filters.scenario] : Object.keys(meta)
+    return scenarios.flatMap((s) => meta[s]?.defects ?? [])
+  }, [meta, filters.scenario])
+
+  const totalPages = list ? Math.ceil(list.total / PAGE_SIZE) : 1
+
+  const set = (k: keyof Filters, v: string | number) =>
+    setFilters((prev) => ({ ...prev, [k]: v, page: k === 'page' ? (v as number) : 1 }))
+
   return (
-    <PagePlaceholder
-      title="数据管理"
-      description="AOI 检测记录与 ROI 图片的接入、存储与检索，支持炉前 / 炉后两种场景。"
-      phase="Phase 2"
-      features={[
-        '设备适配器（Canonical Schema）',
-        '记录 / ROI 上传与检索',
-        '对象存储（MinIO）',
-        '缺陷类型注册表',
-      ]}
-    />
+    <div className="page">
+      <h1 className="page__title">数据管理</h1>
+      <p className="page__desc">AOI 检测记录与 ROI（mock 数据）</p>
+
+      <div className="filter-bar">
+        <select
+          className="select"
+          value={filters.scenario}
+          onChange={(e) => set('scenario', e.target.value)}
+        >
+          <option value="">全部场景</option>
+          {meta &&
+            Object.entries(meta).map(([code, s]) => (
+              <option key={code} value={code}>
+                {s.name}
+              </option>
+            ))}
+        </select>
+
+        <select
+          className="select"
+          value={filters.defect_type}
+          onChange={(e) => set('defect_type', e.target.value)}
+        >
+          <option value="">全部缺陷类型</option>
+          {defectOptions.map((d) => (
+            <option key={d.code} value={d.code}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="select"
+          value={filters.line}
+          onChange={(e) => set('line', e.target.value)}
+        >
+          <option value="">全部线体</option>
+          {['L1', 'L2', 'L3'].map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+
+        <input
+          className="input"
+          placeholder="搜索位号 / 料号"
+          value={filters.part_ref}
+          onChange={(e) => set('part_ref', e.target.value)}
+        />
+
+        <span className="filter-bar__total">共 {list?.total ?? 0} 条</span>
+      </div>
+
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>板卡序列号</th>
+              <th>场景</th>
+              <th>缺陷类型</th>
+              <th>位号</th>
+              <th>线体</th>
+              <th>检测时间</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(list?.items ?? []).map((r) => (
+              <tr key={r.id} onClick={() => openDetail(r.id)}>
+                <td>{r.id}</td>
+                <td className="mono">{r.board_serial}</td>
+                <td>
+                  <span className={`tag ${r.scenario}`}>{scenarioLabel(r.scenario)}</span>
+                </td>
+                <td>{r.defect_name}</td>
+                <td>{r.part_ref}</td>
+                <td>{r.line}</td>
+                <td className="mono">{r.detected_at?.replace('T', ' ')}</td>
+                <td>{r.status === 'inferred' ? '已推理' : '待处理'}</td>
+                <td>
+                  <button
+                    className="btn btn--ghost"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openDetail(r.id)
+                    }}
+                  >
+                    详情
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {!list?.items.length && (
+              <tr>
+                <td colSpan={9} className="table-empty">
+                  暂无数据
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="pagination">
+        <button
+          className="btn btn--ghost"
+          disabled={filters.page <= 1}
+          onClick={() => set('page', filters.page - 1)}
+        >
+          上一页
+        </button>
+        <span className="pagination__info">
+          {filters.page} / {totalPages}
+        </span>
+        <button
+          className="btn btn--ghost"
+          disabled={filters.page >= totalPages}
+          onClick={() => set('page', filters.page + 1)}
+        >
+          下一页
+        </button>
+      </div>
+
+      {detail && <DetailDrawer detail={detail} onClose={() => setDetail(null)} />}
+    </div>
+  )
+}
+
+function DetailDrawer({ detail, onClose }: { detail: Detail; onClose: () => void }) {
+  const { record, rois, results } = detail
+  return (
+    <div className="drawer-mask" onClick={onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="drawer__head">
+          <h3 className="drawer__title">记录详情 #{record.id}</h3>
+          <button className="btn btn--ghost" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+
+        <div className="drawer__section">
+          <h4 className="drawer__subtitle">元数据</h4>
+          <dl className="kv">
+            <dt>板卡序列号</dt>
+            <dd className="mono">{record.board_serial}</dd>
+            <dt>场景</dt>
+            <dd>{scenarioLabel(record.scenario)}</dd>
+            <dt>缺陷类型</dt>
+            <dd>{record.defect_name}</dd>
+            <dt>位号</dt>
+            <dd>{record.part_ref}</dd>
+            <dt>线体 / 设备</dt>
+            <dd>
+              {record.line} / {record.station_id}
+            </dd>
+            <dt>检测时间</dt>
+            <dd className="mono">{record.detected_at?.replace('T', ' ')}</dd>
+          </dl>
+        </div>
+
+        <div className="drawer__section">
+          <h4 className="drawer__subtitle">ROI 图像</h4>
+          <div className="roi-grid">
+            {rois.map((roi) => (
+              <div key={roi.id} className="roi-item">
+                <img
+                  className="roi-item__img"
+                  src={`/api/v1/records/${record.id}/rois/${roi.id}/image`}
+                  alt={`ROI ${roi.id}`}
+                />
+                <div className="roi-item__meta">
+                  ({roi.x},{roi.y}) {roi.w}×{roi.h}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="drawer__section">
+          <h4 className="drawer__subtitle">AI 推理结果</h4>
+          {results.length === 0 && <p className="muted">尚未推理</p>}
+          {results.map((r) => (
+            <div key={r.id} className="result-row">
+              <span className={`tag ${r.is_defect ? 'defect' : 'overkill'}`}>
+                {r.category_name}
+              </span>
+              <span className="mono">置信度 {(r.confidence * 100).toFixed(1)}%</span>
+              <span className="muted">{r.model_version}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }

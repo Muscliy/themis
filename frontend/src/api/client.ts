@@ -17,11 +17,161 @@ export async function request<T>(path: string, init?: RequestInit): Promise<ApiR
   return (await res.json()) as ApiResponse<T>
 }
 
+function qs(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== '') search.set(k, String(v))
+  })
+  const s = search.toString()
+  return s ? `?${s}` : ''
+}
+
+// ---- 类型 ----
 export interface HealthInfo {
   status: string
   version: string
 }
 
+export interface DefectType {
+  code: string
+  name: string
+}
+
+export interface ScenarioMeta {
+  name: string
+  defects: DefectType[]
+}
+
+export interface RecordItem {
+  id: number
+  board_serial: string
+  panel_id: string
+  scenario: string
+  station_id: string
+  line: string
+  defect_type: string
+  defect_name: string
+  part_ref: string
+  detected_at: string
+  status: string
+}
+
+export interface RoiItem {
+  id: number
+  record_id: number
+  x: number
+  y: number
+  w: number
+  h: number
+  defect_type: string
+}
+
+export interface InferenceResultItem {
+  id: number
+  record_id: number
+  model_version: string
+  category: string
+  category_name: string
+  confidence: number
+  bbox: number[]
+  is_defect: boolean
+  inferred_at: string
+}
+
+export interface InferenceJob {
+  id: number
+  scenario: string
+  record_ids: number[]
+  status: string
+  model_version: string
+  created_at: string
+  finished_at: string | null
+  total: number
+  overkill_count: number
+}
+
+export interface RecordList {
+  items: RecordItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface DashboardStats {
+  total_records: number
+  today_ng: number
+  scenario: { pre_reflow: number; post_reflow: number }
+  top_defects: { name: string; count: number }[]
+  overkill_rate: number
+  pending: number
+  jobs: number
+}
+
+export interface DefectItem {
+  scenario: string
+  scenario_name: string
+  code: string
+  name: string
+  count: number
+}
+
+export interface TrendItem {
+  date: string
+  count: number
+}
+
+export interface Overkill {
+  total: number
+  overkill_count: number
+  overkill_rate: number
+  miss_rate: number
+}
+
+export interface ModelMetrics {
+  precision: number
+  recall: number
+  map: number
+  samples: number
+}
+
+// ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
+
+  dashboardStats: () => request<DashboardStats>('/dashboard/stats'),
+
+  recordsMeta: () => request<{ scenarios: Record<string, ScenarioMeta> }>('/records/meta'),
+
+  listRecords: (params: Record<string, string | number | undefined>) =>
+    request<RecordList>(`/records${qs(params)}`),
+
+  getRecord: (id: number) =>
+    request<{ record: RecordItem; rois: RoiItem[]; results: InferenceResultItem[] }>(
+      `/records/${id}`,
+    ),
+
+  createJob: (payload: { scenario: string; record_ids?: number[] }) =>
+    request<InferenceJob>('/inference/jobs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listJobs: () => request<{ items: InferenceJob[]; total: number }>('/inference/jobs'),
+
+  defects: (scenario?: string) =>
+    request<{ items: DefectItem[]; total: number }>(
+      `/analytics/defects${scenario ? `?scenario=${scenario}` : ''}`,
+    ),
+
+  trend: (scenario?: string, days = 7) =>
+    request<{ items: TrendItem[] }>(
+      `/analytics/trend?days=${days}${scenario ? `&scenario=${scenario}` : ''}`,
+    ),
+
+  overkill: () => request<Overkill>('/analytics/overkill'),
+
+  modelMetrics: () => request<ModelMetrics>('/analytics/model-metrics'),
 }
+
+export const scenarioLabel = (scenario: string): string =>
+  scenario === 'pre_reflow' ? '炉前' : scenario === 'post_reflow' ? '炉后' : scenario

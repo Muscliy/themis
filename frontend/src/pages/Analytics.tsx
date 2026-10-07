@@ -1,17 +1,124 @@
-import PagePlaceholder from '../components/PagePlaceholder'
+import { useEffect, useMemo, useState } from 'react'
+import type { EChartsOption } from 'echarts'
+import {
+  api,
+  type DefectItem,
+  type ModelMetrics,
+  type Overkill,
+  type TrendItem,
+} from '../api/client'
+import Chart from '../components/Chart'
 
 export default function Analytics() {
+  const [scenario, setScenario] = useState('')
+  const [overkill, setOverkill] = useState<Overkill | null>(null)
+  const [metrics, setMetrics] = useState<ModelMetrics | null>(null)
+  const [defects, setDefects] = useState<DefectItem[]>([])
+  const [trend, setTrend] = useState<TrendItem[]>([])
+
+  useEffect(() => {
+    api.overkill().then((r) => setOverkill(r.data))
+    api.modelMetrics().then((r) => setMetrics(r.data))
+  }, [])
+
+  useEffect(() => {
+    api.defects(scenario || undefined).then((r) => setDefects(r.data?.items ?? []))
+    api.trend(scenario || undefined, 7).then((r) => setTrend(r.data?.items ?? []))
+  }, [scenario])
+
+  const paretoOption: EChartsOption = useMemo(
+    () => ({
+      title: { text: '缺陷分布 Pareto', left: 'center', textStyle: { fontSize: 14, fontWeight: 500 } },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      grid: { left: 70, right: 30, top: 40, bottom: 24 },
+      xAxis: { type: 'value' },
+      yAxis: {
+        type: 'category',
+        data: [...defects].reverse().map((d) => d.name),
+      },
+      series: [
+        {
+          type: 'bar',
+          data: [...defects].reverse().map((d) => d.count),
+          itemStyle: { color: '#185FA5', borderRadius: [0, 4, 4, 0] },
+          barMaxWidth: 20,
+        },
+      ],
+    }),
+    [defects],
+  )
+
+  const trendOption: EChartsOption = useMemo(
+    () => ({
+      title: { text: '缺陷趋势（近 7 天）', left: 'center', textStyle: { fontSize: 14, fontWeight: 500 } },
+      tooltip: { trigger: 'axis' },
+      grid: { left: 40, right: 20, top: 40, bottom: 24 },
+      xAxis: { type: 'category', data: trend.map((t) => t.date.slice(5)) },
+      yAxis: { type: 'value' },
+      series: [
+        {
+          type: 'line',
+          data: trend.map((t) => t.count),
+          smooth: true,
+          itemStyle: { color: '#185FA5' },
+          areaStyle: { color: '#E6F1FB' },
+        },
+      ],
+    }),
+    [trend],
+  )
+
+  const pct = (v?: number) => (v === undefined ? '-' : `${(v * 100).toFixed(1)}%`)
+
   return (
-    <PagePlaceholder
-      title="可视化分析"
-      description="缺陷 Pareto、趋势、过杀率与模型指标。"
-      phase="Phase 6"
-      features={[
-        '缺陷 Pareto 图',
-        '缺陷趋势分析',
-        '过杀率 / 漏检率看板',
-        '模型指标看板',
-      ]}
-    />
+    <div className="page">
+      <div className="page__head">
+        <div>
+          <h1 className="page__title">可视化分析</h1>
+          <p className="page__desc">缺陷 Pareto · 趋势 · 过杀率 · 模型指标（mock）</p>
+        </div>
+        <select
+          className="select"
+          value={scenario}
+          onChange={(e) => setScenario(e.target.value)}
+        >
+          <option value="">全部场景</option>
+          <option value="pre_reflow">炉前</option>
+          <option value="post_reflow">炉后</option>
+        </select>
+      </div>
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="stat-card__label">AI 过杀率</div>
+          <div className="stat-card__value">{pct(overkill?.overkill_rate)}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">漏检率</div>
+          <div className="stat-card__value">{pct(overkill?.miss_rate)}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">精确率</div>
+          <div className="stat-card__value">{pct(metrics?.precision)}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">召回率</div>
+          <div className="stat-card__value">{pct(metrics?.recall)}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">mAP</div>
+          <div className="stat-card__value">{pct(metrics?.map)}</div>
+        </div>
+      </div>
+
+      <div className="two-col">
+        <div className="panel">
+          <Chart option={paretoOption} height={340} />
+        </div>
+        <div className="panel">
+          <Chart option={trendOption} height={340} />
+        </div>
+      </div>
+    </div>
   )
 }

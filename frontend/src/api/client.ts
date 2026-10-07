@@ -154,6 +154,17 @@ export interface ReviewRecord {
   reviewed_at: string
 }
 
+export interface ReviewStats {
+  total: number
+  pending: number
+  submitted: number
+  auto_reviewed: number
+  pending_review: number
+  reviewed: number
+  auto_rate: number
+  handled: number
+}
+
 // ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
@@ -197,6 +208,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  simulateReview: (count = 6) =>
+    request<{ record_ids: number[]; count: number }>(`/reviews/simulate?count=${count}`, {
+      method: 'POST',
+    }),
+
+  reviewStats: () => request<ReviewStats>('/reviews/stats'),
 
   reviewQueue: (scenario?: string, page = 1, pageSize = 50) =>
     request<{ items: ReviewRecord[]; total: number }>(

@@ -2,14 +2,36 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   api,
   scenarioLabel,
-  type ReviewRecord,
-  type RoiItem,
   type DefectType,
+  type ReviewRecord,
+  type ReviewStats,
+  type RoiItem,
 } from '../api/client'
 
 interface Detail {
   record: ReviewRecord
   rois: RoiItem[]
+}
+
+const SCENARIO_DEFECTS: Record<string, string[]> = {
+  pre_reflow: [
+    'missing_component',
+    'offset',
+    'wrong_component',
+    'reversed_polarity',
+    'tombstone',
+    'paste_bridge',
+    'insufficient_paste',
+  ],
+  post_reflow: [
+    'bridge',
+    'insufficient_solder',
+    'cold_joint',
+    'solder_ball',
+    'lifted_lead',
+    'cold_solder',
+    'void',
+  ],
 }
 
 export default function Review() {
@@ -19,32 +41,37 @@ export default function Review() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [defects, setDefects] = useState<DefectType[]>([])
-  const [corrected, setCorrected] = useState('')
+  const [stats, setStats] = useState<ReviewStats | null>(null)
   const [correcting, setCorrecting] = useState(false)
+  const [corrected, setCorrected] = useState('')
+  const [simulating, setSimulating] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [notice, setNotice] = useState('')
 
-  const loadQueue = useCallback(() => {
-    api.reviewQueue(scenario || undefined).then((r) => {
-      const items = r.data?.items ?? []
-      setQueue(items)
-      setTotal(r.data?.total ?? 0)
-      if (items.length && selectedId === null) {
-        setSelectedId(items[0].id)
-      }
-    })
-  }, [scenario, selectedId])
+  const loadStats = useCallback(() => {
+    api.reviewStats().then((r) => setStats(r.data))
+  }, [])
+
+  const loadQueue = useCallback(
+    (autoSelect = false) => {
+      api.reviewQueue(scenario || undefined).then((r) => {
+        const items = r.data?.items ?? []
+        setQueue(items)
+        setTotal(r.data?.total ?? 0)
+        if (autoSelect && items.length) setSelectedId(items[0].id)
+      })
+    },
+    [scenario],
+  )
 
   useEffect(() => {
+    loadStats()
     loadQueue()
-  }, [loadQueue])
-
-  useEffect(() => {
     api.recordsMeta().then((r) => {
       const scenarios = r.data?.scenarios ?? {}
-      const all = Object.values(scenarios).flatMap((s) => s.defects ?? [])
-      setDefects(all)
+      setDefects(Object.values(scenarios).flatMap((s) => s.defects ?? []))
     })
-  }, [])
+  }, [loadStats, loadQueue])
 
   useEffect(() => {
     if (selectedId === null) {
@@ -58,6 +85,24 @@ export default function Review() {
     })
   }, [selectedId])
 
+  const simulate = useCallback(async () => {
+    setSimulating(true)
+    setNotice('正在推送 NG 并触发 mock 复判…')
+    try {
+      const r = await api.simulateReview(6)
+      setNotice(`已推送 ${r.data?.count ?? 0} 条 NG，异步复判中…`)
+      window.setTimeout(() => {
+        loadStats()
+        loadQueue(true)
+        setNotice('')
+        setSimulating(false)
+      }, 2800)
+    } catch {
+      setNotice('推送失败，请重试')
+      setSimulating(false)
+    }
+  }, [loadStats, loadQueue])
+
   const submit = useCallback(
     async (label: string, category = '') => {
       if (selectedId === null) return
@@ -66,23 +111,18 @@ export default function Review() {
         await api.submitLabel(selectedId, label, category)
         const next = queue.find((q) => q.id !== selectedId)
         setSelectedId(next ? next.id : null)
-        setSubmitting(false)
         loadQueue()
-      } catch {
+        loadStats()
+      } finally {
         setSubmitting(false)
       }
     },
-    [selectedId, queue, loadQueue],
+    [selectedId, queue, loadQueue, loadStats],
   )
 
   const record = detail?.record
   const scenarioDefects = record
-    ? defects.filter((d) => {
-        const s = record.scenario
-        return s === 'pre_reflow'
-          ? ['missing_component', 'offset', 'wrong_component', 'reversed_polarity', 'tombstone', 'paste_bridge', 'insufficient_paste'].includes(d.code)
-          : ['bridge', 'insufficient_solder', 'cold_joint', 'solder_ball', 'lifted_lead', 'cold_solder', 'void'].includes(d.code)
-      })
+    ? defects.filter((d) => (SCENARIO_DEFECTS[record.scenario] ?? []).includes(d.code))
     : defects
 
   return (
@@ -90,20 +130,46 @@ export default function Review() {
       <div className="page__head">
         <div>
           <h1 className="page__title">智能复判</h1>
-          <p className="page__desc">低置信度结果人工最终判定</p>
+          <p className="page__desc">AOI 推送 NG → 异步 AI 复判 → 低置信度转人工最终判定</p>
         </div>
-        <select
-          className="select"
-          value={scenario}
-          onChange={(e) => {
-            setScenario(e.target.value)
-            setSelectedId(null)
-          }}
-        >
-          <option value="">全部场景</option>
-          <option value="pre_reflow">炉前</option>
-          <option value="post_reflow">炉后</option>
-        </select>
+        <div className="review-toolbar">
+          <select
+            className="select"
+            value={scenario}
+            onChange={(e) => {
+              setScenario(e.target.value)
+              setSelectedId(null)
+            }}
+          >
+            <option value="">全部场景</option>
+            <option value="pre_reflow">炉前</option>
+            <option value="post_reflow">炉后</option>
+          </select>
+          <button className="btn btn--primary" onClick={simulate} disabled={simulating}>
+            {simulating ? '复判中…' : '模拟 AOI 推送 NG'}
+          </button>
+        </div>
+      </div>
+
+      {notice && <div className="notice">{notice}</div>}
+
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div className="stat-card__label">待人工复判</div>
+          <div className="stat-card__value">{stats?.pending_review ?? '-'}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">AI 自动判定</div>
+          <div className="stat-card__value">{stats?.auto_reviewed ?? '-'}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">已人工复判</div>
+          <div className="stat-card__value">{stats?.reviewed ?? '-'}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-card__label">复判总量</div>
+          <div className="stat-card__value">{stats?.total ?? '-'}</div>
+        </div>
       </div>
 
       <div className="review-layout">
@@ -132,13 +198,17 @@ export default function Review() {
               </div>
             ))}
             {!queue.length && (
-              <div className="table-empty">暂无待复判记录</div>
+              <div className="empty-hint">
+                暂无待复判记录
+                <br />
+                点击右上角「模拟 AOI 推送 NG」生成测试数据
+              </div>
             )}
           </div>
         </div>
 
         <div className="review-detail panel">
-          {!record && <div className="table-empty">选择左侧记录查看详情</div>}
+          {!record && <div className="empty-hint">选择左侧记录查看详情</div>}
 
           {record && (
             <>
@@ -174,7 +244,9 @@ export default function Review() {
                     <span className={`tag ${record.ai_is_defect ? 'defect' : 'overkill'}`}>
                       {record.ai_is_defect ? '疑似缺陷' : '疑似过杀'}
                     </span>
-                    <span className="mono">置信度 {(record.ai_confidence * 100).toFixed(1)}%</span>
+                    <span className="mono">
+                      置信度 {(record.ai_confidence * 100).toFixed(1)}%
+                    </span>
                   </div>
                   <div className="confidence-track">
                     <div
@@ -210,10 +282,7 @@ export default function Review() {
                     >
                       确认改类
                     </button>
-                    <button
-                      className="btn btn--ghost"
-                      onClick={() => setCorrecting(false)}
-                    >
+                    <button className="btn btn--ghost" onClick={() => setCorrecting(false)}>
                       取消
                     </button>
                   </div>
@@ -226,18 +295,10 @@ export default function Review() {
                     >
                       确认缺陷
                     </button>
-                    <button
-                      className="btn"
-                      disabled={submitting}
-                      onClick={() => submit('overkill')}
-                    >
+                    <button className="btn" disabled={submitting} onClick={() => submit('overkill')}>
                       误报
                     </button>
-                    <button
-                      className="btn"
-                      disabled={submitting}
-                      onClick={() => setCorrecting(true)}
-                    >
+                    <button className="btn" disabled={submitting} onClick={() => setCorrecting(true)}>
                       改类
                     </button>
                   </>

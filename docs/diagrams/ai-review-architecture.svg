@@ -1,0 +1,87 @@
+<svg viewBox="0 0 680 448" width="680" height="448" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>AI 复判系统架构与反馈闭环</title>
+<desc>AOI 经采集层进入系统，元数据入主系统数据库、图片入对象存储；推理机读图复判，低置信度转人工复判台最终判定，标注回写；主系统统一反馈结果给 AOI 与 MES；训练机读标注训练并下发模型</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<style>
+.t{font:400 13px/1.6 system-ui,sans-serif}
+.ts{font:400 12px/1.5 system-ui,sans-serif}
+.th{font:500 14px/1.5 system-ui,sans-serif}
+.lb{font:400 11px/1.4 system-ui,sans-serif}
+</style>
+
+<g>
+<rect x="250" y="24" width="180" height="56" rx="10" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text class="th" x="340" y="48" text-anchor="middle" dominant-baseline="central" fill="#2C2C2A">AOI 设备 ×N</text>
+<text class="ts" x="340" y="66" text-anchor="middle" dominant-baseline="central" fill="#5F5E5A">产线检测（厂商协议）</text>
+</g>
+
+<g>
+<rect x="250" y="104" width="180" height="56" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="340" y="128" text-anchor="middle" dominant-baseline="central" fill="#0C447C">采集 / 接入层</text>
+<text class="ts" x="340" y="146" text-anchor="middle" dominant-baseline="central" fill="#185FA5">设备适配器</text>
+</g>
+
+<g>
+<rect x="40" y="190" width="320" height="170" rx="14" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<rect x="56" y="206" width="288" height="56" rx="8" fill="#FFFFFF" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="200" y="228" text-anchor="middle" dominant-baseline="central" fill="#0C447C">主系统核心</text>
+<text class="ts" x="200" y="246" text-anchor="middle" dominant-baseline="central" fill="#185FA5">Web · 编排 · PostgreSQL</text>
+<rect x="56" y="276" width="288" height="56" rx="8" fill="#B5D4F4" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="200" y="298" text-anchor="middle" dominant-baseline="central" fill="#0C447C">最终人工复判台</text>
+<text class="ts" x="200" y="316" text-anchor="middle" dominant-baseline="central" fill="#0C447C">低置信度 · 最终判定</text>
+</g>
+
+<g>
+<rect x="390" y="190" width="250" height="60" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="515" y="214" text-anchor="middle" dominant-baseline="central" fill="#085041">对象存储 MinIO</text>
+<text class="ts" x="515" y="232" text-anchor="middle" dominant-baseline="central" fill="#0F6E56">图片权威存储</text>
+</g>
+
+<g>
+<rect x="390" y="274" width="250" height="60" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="515" y="298" text-anchor="middle" dominant-baseline="central" fill="#085041">推理机 ×4（GPU）</text>
+<text class="ts" x="515" y="316" text-anchor="middle" dominant-baseline="central" fill="#0F6E56">AI 复判 · 本地热缓存</text>
+</g>
+
+<g>
+<rect x="390" y="358" width="250" height="60" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="515" y="382" text-anchor="middle" dominant-baseline="central" fill="#085041">训练机 ×1（GPU）</text>
+<text class="ts" x="515" y="400" text-anchor="middle" dominant-baseline="central" fill="#0F6E56">模型训练</text>
+</g>
+
+<line x1="340" y1="80" x2="340" y2="102" stroke="#185FA5" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="lb" x="348" y="94" fill="#185FA5">NG 图片 + 元数据</text>
+
+<line x1="288" y1="132" x2="205" y2="204" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="lb" x="226" y="162" fill="#185FA5">元数据</text>
+
+<line x1="392" y1="132" x2="500" y2="188" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="lb" x="458" y="154" fill="#0F6E56">图片</text>
+
+<line x1="515" y1="250" x2="515" y2="272" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="lb" x="523" y="264" fill="#0F6E56">读图推理</text>
+
+<line x1="390" y1="304" x2="300" y2="252" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="lb" x="336" y="284" fill="#185FA5">复判结果</text>
+
+<line x1="200" y1="262" x2="200" y2="274" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="lb" x="208" y="270" fill="#185FA5">低置信度 ↓ / 标注 ↑</text>
+
+<line x1="638" y1="250" x2="638" y2="388" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="lb" x="596" y="330" fill="#0F6E56">标注数据</text>
+
+<line x1="515" y1="358" x2="515" y2="336" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="lb" x="523" y="346" fill="#185FA5">模型下发</text>
+
+<polyline points="56,234 44,234 44,52 248,52" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="lb" x="118" y="44" fill="#185FA5">结果反馈 AOI / MES</text>
+
+<line x1="40" y1="434" x2="80" y2="434" stroke="#0F6E56" stroke-width="1.5"/>
+<text class="lb" x="86" y="434" fill="#5F5E5A">图片流</text>
+<line x1="150" y1="434" x2="190" y2="434" stroke="#185FA5" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text class="lb" x="196" y="434" fill="#5F5E5A">元数据 / 控制流</text>
+</svg>

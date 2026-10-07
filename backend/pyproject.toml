@@ -1,7 +1,7 @@
 [project]
 name = "themis-backend"
 version = "0.1.0"
-description = "Themis AI 智能复盘系统后端"
+description = "Themis AI 智能复判系统后端"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",

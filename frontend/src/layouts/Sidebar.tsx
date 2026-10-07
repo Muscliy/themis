@@ -24,7 +24,7 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
-      <div className="sidebar__footer">Themis v0.1.0 · AOI 智能复盘</div>
+      <div className="sidebar__footer">Themis v0.1.0 · AOI 智能复判</div>
     </aside>
   )
 }

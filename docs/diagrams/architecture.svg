@@ -58,7 +58,7 @@
 <rect x="247" y="346" width="185" height="26" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>
 <text class="chip" x="340" y="359" text-anchor="middle" dominant-baseline="central" fill="#0C447C">训练引擎</text>
 <rect x="442" y="346" width="185" height="26" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>
-<text class="chip" x="535" y="359" text-anchor="middle" dominant-baseline="central" fill="#0C447C">复盘服务</text>
+<text class="chip" x="535" y="359" text-anchor="middle" dominant-baseline="central" fill="#0C447C">复判服务</text>
 <rect x="52" y="376" width="185" height="26" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>
 <text class="chip" x="145" y="389" text-anchor="middle" dominant-baseline="central" fill="#0C447C">数据服务</text>
 <rect x="247" y="376" width="185" height="26" rx="6" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>

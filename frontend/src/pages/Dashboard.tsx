@@ -23,7 +23,7 @@ export default function Dashboard() {
   return (
     <div className="page">
       <h1 className="page__title">概览</h1>
-      <p className="page__desc">Themis AI 智能复盘系统 · 项目骨架已就绪</p>
+      <p className="page__desc">Themis AI 智能复判系统 · 项目骨架已就绪</p>
 
       <div className="page__features" style={{ marginBottom: 24 }}>
         <div className="feature-card">

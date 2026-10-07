@@ -6,7 +6,7 @@ export default function Header() {
   return (
     <header className="app-header">
       <span className="app-header__title">{navTitle(pathname)}</span>
-      <span className="app-header__meta">AOI 智能复盘系统</span>
+      <span className="app-header__meta">AOI 智能复判系统</span>
     </header>
   )
 }

@@ -1,6 +1,6 @@
 # Themis 前端（React + TypeScript + Vite）
 
-AOI 智能复盘系统前端骨架。
+AOI 智能复判系统前端骨架。
 
 ## 技术栈
 

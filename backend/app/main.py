@@ -16,7 +16,7 @@ setup_logging(debug=settings.debug)
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="AOI 智能复盘系统后端 API",
+    description="AOI 智能复判系统后端 API",
     docs_url="/docs",
     openapi_url="/openapi.json",
 )

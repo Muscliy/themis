@@ -1,4 +1,4 @@
-"""智能复盘模块占位路由（Phase 4 核心模块）。"""
+"""智能复判模块占位路由（Phase 4 核心模块）。"""
 
 from fastapi import APIRouter
 

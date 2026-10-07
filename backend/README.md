@@ -1,6 +1,6 @@
 # Themis 后端（FastAPI + uv）
 
-AOI 智能复盘系统后端骨架。
+AOI 智能复判系统后端骨架。
 
 ## 技术栈
 

@@ -4,7 +4,7 @@ export default function Training() {
   return (
     <PagePlaceholder
       title="模型训练"
-      description="用复盘标注反哺模型，持续优化。"
+      description="用复判标注反哺模型，持续优化。"
       phase="Phase 5"
       features={[
         '数据集构建',

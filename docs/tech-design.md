@@ -1,6 +1,6 @@
 # Themis 技术方案
 
-> 面向 AOI 场景的 AI 智能复盘系统技术实现方案。
+> 面向 AOI 场景的 AI 智能复判系统技术实现方案。
 > 版本：v0.1（MVP 骨架阶段）｜更新：2026-10-07
 
 ---
@@ -95,8 +95,8 @@ training  = ["torch"]         # 训练可选重依赖（GPU 节点）
 | GET | `/records` | 检索（scenario/line/defect_type 过滤） |
 | POST | `/inference/jobs` | 触发推理任务 |
 | GET | `/inference/jobs/{id}` | 查询推理任务状态 |
-| POST | `/reviews` | 创建复盘任务 |
-| GET | `/reviews/{id}` | 查看复盘任务 |
+| POST | `/reviews` | 创建复判任务 |
+| GET | `/reviews/{id}` | 查看复判任务 |
 | POST | `/reviews/{id}/labels` | 提交标注 |
 | POST | `/training/jobs` | 触发训练任务 |
 | GET | `/training/jobs/{id}` | 查询训练任务 |

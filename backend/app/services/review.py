@@ -9,14 +9,15 @@
 from __future__ import annotations
 
 import asyncio
+import random
 from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.base import CanonicalRecord
+from app.adapters.base import CanonicalRecord, CanonicalROI
 from app.core.db import get_session_factory
-from app.domain.defect_registry import defect_name
+from app.domain.defect_registry import Scenario, defect_name, defects_of
 from app.inference.client import get_inference_client
 from app.models import InspectionRecord, ROI
 from app.services import records as record_service
@@ -25,6 +26,9 @@ from app.services import records as record_service
 LOW_CONFIDENCE_THRESHOLD = 0.7
 _POLL_TIMES = 60
 _POLL_INTERVAL = 0.3
+
+_LINES = ["L1", "L2", "L3"]
+_PART_PREFIX = ["R", "C", "U", "Q", "D"]
 
 _background_tasks: set[asyncio.Task] = set()
 
@@ -190,3 +194,88 @@ async def submit_label(
     await db.commit()
     await db.refresh(record)
     return _to_dict(record)
+
+
+def _random_canonicals(count: int) -> list[CanonicalRecord]:
+    """生成随机 NG 记录（模拟 AOI 推送，用于演示 / 测试）。"""
+    now = datetime.now()
+    records: list[CanonicalRecord] = []
+    for _ in range(count):
+        scenario = random.choice([Scenario.PRE_REFLOW, Scenario.POST_REFLOW])
+        defect = random.choice(defects_of(scenario))
+        records.append(
+            CanonicalRecord(
+                board_serial=f"PCB-{random.randint(10000, 99999)}",
+                scenario=scenario,
+                defect_type=defect["code"],
+                defect_name=defect["name"],
+                panel_id=f"PNL-{random.randint(1, 12)}",
+                station_id="AOI-01",
+                line=random.choice(_LINES),
+                part_ref=f"{random.choice(_PART_PREFIX)}{random.randint(1, 99)}",
+                detected_at=now.isoformat(timespec="seconds"),
+                rois=[
+                    CanonicalROI(
+                        x=random.randint(0, 900),
+                        y=random.randint(0, 900),
+                        w=random.randint(60, 160),
+                        h=random.randint(60, 160),
+                        defect_type=defect["code"],
+                    )
+                ],
+            )
+        )
+    return records
+
+
+async def simulate_push(db: AsyncSession, count: int = 6) -> dict:
+    """模拟 AOI 推送 N 条随机 NG 并触发复判（演示 / 测试用）。"""
+    canonicals = _random_canonicals(count)
+    return await ingest_ng(db, canonicals)
+
+
+async def review_stats(db: AsyncSession) -> dict:
+    """复判概览统计（按 review_status 分组）。"""
+    rows = (
+        await db.execute(
+            select(InspectionRecord.review_status, func.count()).group_by(
+                InspectionRecord.review_status
+            )
+        )
+    ).all()
+    counts = {status: count for status, count in rows}
+    pending_review = counts.get("pending_review", 0)
+    reviewed = counts.get("reviewed", 0)
+    auto_reviewed = counts.get("auto_reviewed", 0)
+    total = sum(counts.values())
+    handled = reviewed + auto_reviewed
+    return {
+        "total": total,
+        "pending": counts.get("pending", 0),
+        "submitted": counts.get("submitted", 0),
+        "auto_reviewed": auto_reviewed,
+        "pending_review": pending_review,
+        "reviewed": reviewed,
+        "auto_rate": round(auto_reviewed / total, 4) if total else 0.0,
+        "handled": handled,
+    }
+
+
+async def trigger_pending_batch(limit: int = 30) -> None:
+    """对前 N 条 pending 记录触发复判（启动预热用）。"""
+    factory = get_session_factory()
+    async with factory() as db:
+        records = (
+            await db.scalars(
+                select(InspectionRecord)
+                .where(InspectionRecord.review_status == "pending")
+                .limit(limit)
+            )
+        ).all()
+        for record in records:
+            await trigger_review(db, record.id)
+
+
+def spawn_pending_review(limit: int = 30) -> None:
+    """后台预热：不阻塞启动，对前 N 条 pending 记录触发复判。"""
+    _spawn(trigger_pending_batch(limit))

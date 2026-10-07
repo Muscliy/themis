@@ -16,6 +16,7 @@ from app.core.logging import setup_logging
 from app.models import InspectionRecord
 from app.services import inference as inference_service
 from app.services import records as record_service
+from app.services import review as review_service
 
 settings = get_settings()
 setup_logging(debug=settings.debug)
@@ -23,7 +24,7 @@ setup_logging(debug=settings.debug)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时建表、seed mock 数据并预推理，保证首屏即有完整数据。"""
+    """启动时建表、seed mock 数据，并异步预热复判，保证首屏即有完整数据。"""
     await init_db()
     factory = get_session_factory()
     async with factory() as db:
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
         if not count:
             await record_service.seed_records(db)
             await inference_service.pre_infer_all(db)
+            review_service.spawn_pending_review(40)
     yield
 
 

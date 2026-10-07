@@ -48,6 +48,21 @@ async def review_queue(
     )
 
 
+@router.get("/stats", response_model=ApiResponse)
+async def review_stats(db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    """复判概览统计。"""
+    return ok(data=await review_service.review_stats(db))
+
+
+@router.post("/simulate", response_model=ApiResponse)
+async def simulate(
+    count: int = Query(6, ge=1, le=50), db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """模拟 AOI 推送 N 条随机 NG，触发完整 mock 复判流程（演示 / 测试）。"""
+    result = await review_service.simulate_push(db, count)
+    return ok(data=result, message=f"已模拟推送 {result['count']} 条 NG，复判中…")
+
+
 @router.get("/{record_id}", response_model=ApiResponse)
 async def review_detail(record_id: int, db: AsyncSession = Depends(get_db)) -> ApiResponse:
     detail = await review_service.get_review_detail(db, record_id)

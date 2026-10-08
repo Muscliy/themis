@@ -165,6 +165,39 @@ export interface ReviewStats {
   handled: number
 }
 
+export interface TrainingJobItem {
+  id: number
+  scenario: string
+  dataset_size: number
+  status: string
+  metrics: Record<string, number>
+  model_version_id: number | null
+  created_at: string
+  finished_at: string | null
+}
+
+export interface ModelVersionItem {
+  id: number
+  scenario: string
+  version: string
+  name: string
+  metrics: Record<string, number>
+  status: string
+  is_active: boolean
+  source_job_id: number | null
+  deployed_to: string
+  deployed_at: string | null
+  created_at: string
+}
+
+export interface TrainingStats {
+  jobs: number
+  running: number
+  versions: number
+  active_versions: number
+  deployed: number
+}
+
 // ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
@@ -229,6 +262,30 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ label, category }),
     }),
+
+  trainingStats: () => request<TrainingStats>('/training/stats'),
+
+  trainingJobs: (scenario?: string) =>
+    request<{ items: TrainingJobItem[]; total: number }>(
+      `/training/jobs${scenario ? `?scenario=${scenario}` : ''}`,
+    ),
+
+  createTrainingJob: (scenario: string) =>
+    request<TrainingJobItem>('/training/jobs', {
+      method: 'POST',
+      body: JSON.stringify({ scenario }),
+    }),
+
+  modelVersions: (scenario?: string) =>
+    request<{ items: ModelVersionItem[]; total: number }>(
+      `/training/versions${scenario ? `?scenario=${scenario}` : ''}`,
+    ),
+
+  activateVersion: (id: number) =>
+    request<ModelVersionItem>(`/training/versions/${id}/activate`, { method: 'POST' }),
+
+  deployVersion: (id: number) =>
+    request<ModelVersionItem>(`/training/versions/${id}/deploy`, { method: 'POST' }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

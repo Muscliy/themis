@@ -51,7 +51,7 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 async def init_db() -> None:
     """建表（开发阶段用 create_all，生产迁移用 Alembic）。"""
-    from app.models import record  # noqa: F401  确保模型已注册
+    from app import models  # noqa: F401  确保所有模型已注册
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

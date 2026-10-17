@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.db import get_session_factory, init_db
 from app.core.logging import setup_logging
 from app.models import InspectionRecord
+from app.services import datasets as dataset_service
 from app.services import inference as inference_service
 from app.services import records as record_service
 from app.services import review as review_service
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
             await record_service.seed_records(db)
             await inference_service.pre_infer_all(db)
             review_service.spawn_pending_review(40)
+        await dataset_service.seed_datasets(db)
     yield
 
 

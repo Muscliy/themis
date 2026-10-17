@@ -2,13 +2,14 @@
 
 from app.models.inference import InferenceResult, InferenceTask
 from app.models.record import InspectionRecord, ROI
-from app.models.training import ModelVersion, TrainingJob
+from app.models.training import Dataset, ModelVersion, TrainingJob
 
 __all__ = [
     "InspectionRecord",
     "ROI",
     "InferenceResult",
     "InferenceTask",
+    "Dataset",
     "TrainingJob",
     "ModelVersion",
 ]

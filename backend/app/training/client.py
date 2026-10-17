@@ -16,7 +16,7 @@ class TrainingClient(ABC):
     name: str = "base"
 
     @abstractmethod
-    async def submit(self, scenario: str, dataset_size: int) -> dict:
+    async def submit(self, scenario: str, dataset_size: int, params: dict) -> dict:
         """提交训练任务，返回任务对象（含 id / status）。"""
         raise NotImplementedError
 
@@ -27,7 +27,7 @@ class TrainingClient(ABC):
 
     @abstractmethod
     async def fetch_result(self, task_id: int) -> dict:
-        """获取训练结果（模型名 + 评估指标）。"""
+        """获取训练结果（模型名 + 评估指标 + 训练过程）。"""
         raise NotImplementedError
 
 
@@ -41,8 +41,8 @@ class MockTrainingClient(TrainingClient):
 
         self._service = service
 
-    async def submit(self, scenario: str, dataset_size: int) -> dict:
-        return await self._service.submit(scenario, dataset_size)
+    async def submit(self, scenario: str, dataset_size: int, params: dict) -> dict:
+        return await self._service.submit(scenario, dataset_size, params)
 
     async def poll(self, task_id: int) -> str:
         return await self._service.poll(task_id)

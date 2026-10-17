@@ -1,9 +1,10 @@
-"""训练服务：训练任务编排 + 模型版本管理 + 下发推理机。
+"""训练服务：训练任务编排 + 模型版本管理 + 发布 / 回滚 / 下发测试。
 
 状态机：训练任务 pending → running → done；模型版本 candidate → active / archived。
-- 创建任务后异步调用训练机，训练完成产出候选模型版本；
-- 激活某版本 = 切换当前使用版本（回退即激活历史版本）；
-- 下发 = 把版本推送到推理机（mock）。
+- 训练任务基于「数据集 + 训练参数」创建，完成后产出候选模型版本；
+- 发布 = 设为正式线上 + 下发全部推理机；
+- 回滚 = 把历史版本重新设为正式线上 + 下发全部推理机；
+- 下发测试 = 只推送到指定推理机，不参与发布 / 线上状态。
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session_factory
-from app.models import InspectionRecord, ModelVersion, TrainingJob
+from app.models import ModelVersion, TrainingJob
+from app.services import datasets as dataset_service
 from app.training.client import get_training_client
+from app.training.service import DEFAULT_PARAMS
 
 _POLL_TIMES = 120
 _POLL_INTERVAL = 0.5
@@ -36,8 +39,12 @@ def _spawn(coro) -> None:
 def _job_to_dict(job: TrainingJob) -> dict:
     return {
         "id": job.id,
+        "dataset_id": job.dataset_id,
+        "dataset_name": job.dataset_name,
         "scenario": job.scenario,
         "dataset_size": job.dataset_size,
+        "training_mode": job.training_mode,
+        "params": job.params or {},
         "status": job.status,
         "metrics": job.metrics or {},
         "model_version_id": job.model_version_id,
@@ -46,8 +53,8 @@ def _job_to_dict(job: TrainingJob) -> dict:
     }
 
 
-def _version_to_dict(v: ModelVersion) -> dict:
-    return {
+def _version_to_dict(v: ModelVersion, include_history: bool = False) -> dict:
+    data = {
         "id": v.id,
         "scenario": v.scenario,
         "version": v.version,
@@ -55,37 +62,45 @@ def _version_to_dict(v: ModelVersion) -> dict:
         "metrics": v.metrics or {},
         "status": v.status,
         "is_active": v.is_active,
+        "training_mode": v.training_mode,
+        "params": v.params or {},
         "source_job_id": v.source_job_id,
         "deployed_to": v.deployed_to,
         "deployed_at": v.deployed_at.isoformat(timespec="seconds") if v.deployed_at else None,
+        "test_deployed_to": v.test_deployed_to,
+        "test_deployed_at": (
+            v.test_deployed_at.isoformat(timespec="seconds") if v.test_deployed_at else None
+        ),
         "created_at": v.created_at.isoformat(timespec="seconds"),
         "has_history": bool(v.history),
     }
+    if include_history:
+        data["history"] = v.history or {}
+    return data
 
 
-async def _dataset_size(db: AsyncSession, scenario: str) -> int:
-    """由已复判记录数推导数据集规模（mock）。"""
-    count = (
-        await db.scalar(
-            select(func.count())
-            .select_from(InspectionRecord)
-            .where(
-                InspectionRecord.scenario == scenario,
-                InspectionRecord.review_status == "reviewed",
-            )
-        )
-        or 0
-    )
-    return max(20, count * 5)
+async def create_job(
+    db: AsyncSession, dataset_id: int, params: dict | None = None
+) -> dict:
+    """基于数据集 + 训练参数创建训练任务。"""
+    ds = await dataset_service.resolve_dataset(db, dataset_id)
+    merged_params = {**DEFAULT_PARAMS, **(params or {})}
+    # mock 训练机的场景：mixed 用炉前代表
+    train_scenario = ds["scenario"] if ds["scenario"] in ("pre_reflow", "post_reflow") else "pre_reflow"
+    training_mode = "incremental" if ds["kind"] == "yesterday" else "basic"
 
-
-async def create_job(db: AsyncSession, scenario: str, dataset_size: int | None = None) -> dict:
-    """创建训练任务：提交训练机并异步回收产出模型版本。"""
-    size = dataset_size if dataset_size else await _dataset_size(db, scenario)
     client = get_training_client()
-    task = await client.submit(scenario, size)
+    task = await client.submit(train_scenario, ds["sample_count"], merged_params)
 
-    job = TrainingJob(scenario=scenario, dataset_size=size, status="running")
+    job = TrainingJob(
+        dataset_id=dataset_id,
+        dataset_name=ds["name"],
+        scenario=ds["scenario"],
+        dataset_size=ds["sample_count"],
+        training_mode=training_mode,
+        params=merged_params,
+        status="running",
+    )
     db.add(job)
     await db.commit()
     await db.refresh(job)
@@ -134,6 +149,8 @@ async def _collect_results(job_id: int, task_id: int) -> None:
             metrics=metrics,
             history=history,
             status="candidate",
+            training_mode=job.training_mode,
+            params=job.params or {},
             source_job_id=job.id,
         )
         db.add(version)
@@ -152,7 +169,21 @@ async def list_jobs(db: AsyncSession, scenario: str | None = None) -> dict:
         stmt = stmt.where(TrainingJob.scenario == scenario)
     stmt = stmt.order_by(TrainingJob.id.desc()).limit(50)
     jobs = (await db.scalars(stmt)).all()
-    return {"items": [_job_to_dict(j) for j in jobs], "total": len(jobs)}
+
+    version_ids = [j.model_version_id for j in jobs if j.model_version_id]
+    version_map: dict[int, str] = {}
+    if version_ids:
+        versions = (
+            await db.scalars(select(ModelVersion).where(ModelVersion.id.in_(version_ids)))
+        ).all()
+        version_map = {v.id: v.version for v in versions}
+
+    items = []
+    for job in jobs:
+        data = _job_to_dict(job)
+        data["model_version"] = version_map.get(job.model_version_id or -1, "")
+        items.append(data)
+    return {"items": items, "total": len(items)}
 
 
 async def list_versions(db: AsyncSession, scenario: str | None = None) -> dict:
@@ -164,43 +195,23 @@ async def list_versions(db: AsyncSession, scenario: str | None = None) -> dict:
     return {"items": [_version_to_dict(v) for v in versions], "total": len(versions)}
 
 
-async def activate_version(db: AsyncSession, version_id: int) -> dict:
-    """激活某版本（回退即激活历史版本）：同场景其他版本归档。"""
-    version = await db.get(ModelVersion, version_id)
-    if version is None:
-        raise ValueError("模型版本不存在")
-
-    same_scenario = (
-        await db.scalars(select(ModelVersion).where(ModelVersion.scenario == version.scenario))
+async def get_versions_history(db: AsyncSession, version_ids: list[int]) -> dict:
+    """多版本训练过程数据（用于 TensorBoard 多曲线对比）。"""
+    if not version_ids:
+        return {"items": []}
+    versions = (
+        await db.scalars(select(ModelVersion).where(ModelVersion.id.in_(version_ids)))
     ).all()
-    for v in same_scenario:
-        if v.id == version.id:
-            v.is_active = True
-            v.status = "active"
-        else:
-            v.is_active = False
-            v.status = "archived"
-
-    await db.commit()
-    await db.refresh(version)
-    return _version_to_dict(version)
-
-
-async def deploy_version(db: AsyncSession, version_id: int) -> dict:
-    """下发模型到推理机（mock：推送到全部模拟推理机节点）。"""
-    version = await db.get(ModelVersion, version_id)
-    if version is None:
-        raise ValueError("模型版本不存在")
-
-    version.deployed_to = ",".join(INFERENCE_NODES)
-    version.deployed_at = datetime.now()
-    await db.commit()
-    await db.refresh(version)
-    return _version_to_dict(version)
+    order = {vid: i for i, vid in enumerate(version_ids)}
+    versions = sorted(versions, key=lambda v: order.get(v.id, 0))
+    return {
+        "items": [_version_to_dict(v, include_history=True) for v in versions],
+        "total": len(versions),
+    }
 
 
 async def publish_version(db: AsyncSession, version_id: int) -> dict:
-    """发布版本：激活 + 下发推理机（候选 → 生产），同场景旧版本归档。"""
+    """发布：设为正式线上 + 下发全部推理机，同场景旧版本归档。"""
     version = await db.get(ModelVersion, version_id)
     if version is None:
         raise ValueError("模型版本不存在")
@@ -224,44 +235,40 @@ async def publish_version(db: AsyncSession, version_id: int) -> dict:
     return _version_to_dict(version)
 
 
-async def rollback_version(db: AsyncSession, scenario: str) -> dict:
-    """一键回滚：重新发布上一个归档版本（即上一代生产版本）。"""
-    archived = await db.scalar(
-        select(ModelVersion)
-        .where(ModelVersion.scenario == scenario, ModelVersion.status == "archived")
-        .order_by(ModelVersion.id.desc())
-        .limit(1)
-    )
-    if archived is None:
-        raise ValueError("该场景暂无可回滚的历史版本")
-    return await publish_version(db, archived.id)
-
-
-async def get_version_history(db: AsyncSession, version_id: int) -> dict | None:
-    """获取某版本的训练过程数据（epochs 曲线 + 混淆矩阵）。"""
+async def rollback_version(db: AsyncSession, version_id: int) -> dict:
+    """回滚：把指定历史版本重新设为正式线上 + 下发全部推理机。"""
     version = await db.get(ModelVersion, version_id)
     if version is None:
-        return None
-    return {
-        "id": version.id,
-        "version": version.version,
-        "scenario": version.scenario,
-        "name": version.name,
-        "metrics": version.metrics or {},
-        "status": version.status,
-        "history": version.history or {},
-    }
+        raise ValueError("模型版本不存在")
+    if version.is_active:
+        raise ValueError("该版本已是正式线上")
+    return await publish_version(db, version_id)
+
+
+async def deploy_test(db: AsyncSession, version_id: int, node: str) -> dict:
+    """下发测试：推送到指定推理机（不参与发布 / 线上状态）。"""
+    if node not in INFERENCE_NODES:
+        raise ValueError("未知推理机节点")
+    version = await db.get(ModelVersion, version_id)
+    if version is None:
+        raise ValueError("模型版本不存在")
+
+    version.test_deployed_to = node
+    version.test_deployed_at = datetime.now()
+    await db.commit()
+    await db.refresh(version)
+    return _version_to_dict(version)
 
 
 async def training_stats(db: AsyncSession) -> dict:
     """训练概览统计。"""
     jobs = (await db.scalars(select(TrainingJob))).all()
     versions = (await db.scalars(select(ModelVersion))).all()
-    active = [v for v in versions if v.is_active]
     return {
         "jobs": len(jobs),
         "running": sum(1 for j in jobs if j.status == "running"),
         "versions": len(versions),
-        "active_versions": len(active),
+        "active_versions": sum(1 for v in versions if v.is_active),
         "deployed": sum(1 for v in versions if v.deployed_to),
+        "test_deployed": sum(1 for v in versions if v.test_deployed_to),
     }

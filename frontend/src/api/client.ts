@@ -188,6 +188,7 @@ export interface ModelVersionItem {
   deployed_to: string
   deployed_at: string | null
   created_at: string
+  has_history: boolean
 }
 
 export interface TrainingStats {
@@ -196,6 +197,29 @@ export interface TrainingStats {
   versions: number
   active_versions: number
   deployed: number
+}
+
+export interface EpochPoint {
+  epoch: number
+  acc_train: number
+  acc_val: number
+  loss_train: number
+  loss_val: number
+  lr: number
+}
+
+export interface TrainingHistory {
+  id: number
+  version: string
+  scenario: string
+  name: string
+  metrics: Record<string, number>
+  status: string
+  history: {
+    epochs?: EpochPoint[]
+    classes?: string[]
+    confusion_matrix?: number[][]
+  }
 }
 
 // ---- API ----
@@ -286,6 +310,16 @@ export const api = {
 
   deployVersion: (id: number) =>
     request<ModelVersionItem>(`/training/versions/${id}/deploy`, { method: 'POST' }),
+
+  versionHistory: (id: number) => request<TrainingHistory>(`/training/versions/${id}/history`),
+
+  publishVersion: (id: number) =>
+    request<ModelVersionItem>(`/training/versions/${id}/publish`, { method: 'POST' }),
+
+  rollbackVersion: (scenario: string) =>
+    request<ModelVersionItem>(`/training/versions/rollback?scenario=${scenario}`, {
+      method: 'POST',
+    }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

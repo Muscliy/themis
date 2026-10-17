@@ -3,10 +3,12 @@ import type { EChartsOption } from 'echarts'
 import {
   api,
   scenarioLabel,
+  type DatasetItem,
   type EpochPoint,
   type ModelVersionItem,
   type TrainingHistory,
   type TrainingJobItem,
+  type TrainingParams,
   type TrainingStats,
 } from '../api/client'
 import Chart from '../components/Chart'
@@ -20,41 +22,49 @@ const JOB_STATUS: Record<string, string> = {
   failed: '失败',
 }
 
-function lineOption(
+const INFERENCE_NODES = ['inference-1', 'inference-2', 'inference-3', 'inference-4']
+const COLORS = ['#185FA5', '#0F6E56', '#854F0B', '#993C1D', '#993556', '#444441']
+
+const kindLabel = (k: string): string =>
+  ({ yesterday: '昨日 AOI', snapshot: '训练集', upload: '上传' })[k] ?? k
+
+function multiLineOption(
   title: string,
-  epochs: EpochPoint[],
+  histories: TrainingHistory[],
   key: keyof EpochPoint,
-  color: string,
   step = false,
 ): EChartsOption {
+  const maxLen = Math.max(0, ...histories.map((h) => h.history.epochs?.length ?? 0))
+  const xData = Array.from({ length: maxLen }, (_, i) => i + 1)
   return {
     title: { text: title, left: 'center', textStyle: { fontSize: 13, fontWeight: 500 } },
     tooltip: { trigger: 'axis' },
-    grid: { left: 48, right: 16, top: 34, bottom: 24 },
+    legend: { bottom: 0, textStyle: { fontSize: 10 }, itemWidth: 12, itemHeight: 8 },
+    grid: { left: 48, right: 16, top: 34, bottom: 46 },
     xAxis: {
       type: 'category',
-      data: epochs.map((e) => e.epoch),
+      data: xData,
       name: 'epoch',
       nameTextStyle: { fontSize: 10 },
       axisLabel: { fontSize: 10 },
     },
     yAxis: { type: 'value', scale: true, axisLabel: { fontSize: 10 } },
-    series: [
-      {
-        type: 'line',
-        data: epochs.map((e) => Number(e[key])),
-        smooth: !step,
-        step: step ? 'end' : undefined,
-        showSymbol: false,
-        lineStyle: { width: 1.5 },
-        itemStyle: { color },
-        areaStyle: { color: `${color}18` },
-      },
-    ],
+    series: histories.map((h, i) => ({
+      name: `${h.version}·${scenarioLabel(h.scenario)}`,
+      type: 'line',
+      data: (h.history.epochs ?? []).map((e) => Number(e[key])),
+      smooth: !step,
+      step: step ? 'end' : undefined,
+      showSymbol: false,
+      lineStyle: { width: 1.5 },
+      itemStyle: { color: COLORS[i % COLORS.length] },
+    })),
   }
 }
 
-function confusionOption(classes: string[], matrix: number[][]): EChartsOption {
+function confusionOption(history: TrainingHistory): EChartsOption {
+  const classes = history.history.classes ?? []
+  const matrix = history.history.confusion_matrix ?? []
   const data: [number, number, number][] = []
   let maxVal = 0
   matrix.forEach((row, i) =>
@@ -65,12 +75,12 @@ function confusionOption(classes: string[], matrix: number[][]): EChartsOption {
   )
   return {
     title: {
-      text: 'val/confusion_matrix',
+      text: `val/confusion_matrix · ${history.version}·${scenarioLabel(history.scenario)}`,
       left: 'center',
-      textStyle: { fontSize: 13, fontWeight: 500 },
+      textStyle: { fontSize: 12, fontWeight: 500 },
     },
     tooltip: { position: 'top' },
-    grid: { left: 74, right: 16, top: 34, bottom: 54 },
+    grid: { left: 70, right: 16, top: 34, bottom: 54 },
     xAxis: {
       type: 'category',
       data: classes,
@@ -93,7 +103,7 @@ function confusionOption(classes: string[], matrix: number[][]): EChartsOption {
       left: 'center',
       bottom: 0,
       itemWidth: 10,
-      itemHeight: 90,
+      itemHeight: 80,
       textStyle: { fontSize: 10 },
       inRange: { color: ['#E6F1FB', '#185FA5'] },
     },
@@ -102,68 +112,89 @@ function confusionOption(classes: string[], matrix: number[][]): EChartsOption {
 }
 
 export default function Training() {
-  const [stats, setStats] = useState<TrainingStats | null>(null)
+  const [datasets, setDatasets] = useState<DatasetItem[]>([])
+  const [selectedDatasetId, setSelectedDatasetId] = useState(0)
+  const [params, setParams] = useState<TrainingParams>({
+    epochs: 100,
+    batch_size: 32,
+    learning_rate: 0.001,
+    optimizer: 'Adam',
+    model_arch: 'YOLOv8',
+    augmentation: true,
+  })
   const [jobs, setJobs] = useState<TrainingJobItem[]>([])
   const [versions, setVersions] = useState<ModelVersionItem[]>([])
-  const [filterScenario, setFilterScenario] = useState('')
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [history, setHistory] = useState<TrainingHistory | null>(null)
-  const [scenario, setScenario] = useState('pre_reflow')
+  const [stats, setStats] = useState<TrainingStats | null>(null)
+  const [checkedIds, setCheckedIds] = useState<number[]>([])
+  const [histories, setHistories] = useState<TrainingHistory[]>([])
   const [training, setTraining] = useState(false)
   const [notice, setNotice] = useState('')
+  const [deployTarget, setDeployTarget] = useState<ModelVersionItem | null>(null)
+  const [deployNode, setDeployNode] = useState('inference-1')
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [uploadForm, setUploadForm] = useState({
+    name: '',
+    scenario: 'pre_reflow',
+    sample_count: 100,
+    description: '',
+  })
+
+  const loadDatasets = useCallback(() => {
+    api.datasets().then((r) => {
+      const items = r.data?.items ?? []
+      setDatasets(items)
+      setSelectedDatasetId((prev) => (items.some((d) => d.id === prev) ? prev : items[0]?.id ?? 0))
+    })
+  }, [])
 
   const loadStats = useCallback(() => {
     api.trainingStats().then((r) => setStats(r.data))
   }, [])
 
   const loadJobs = useCallback(() => {
-    api.trainingJobs(filterScenario || undefined).then((r) => setJobs(r.data?.items ?? []))
-  }, [filterScenario])
+    api.trainingJobs().then((r) => setJobs(r.data?.items ?? []))
+  }, [])
 
-  const loadVersions = useCallback(
-    (autoSelect = false) => {
-      api.modelVersions(filterScenario || undefined).then((r) => {
-        const items = r.data?.items ?? []
-        setVersions(items)
-        if (autoSelect && items.length) {
-          const pick = items.find((v) => v.is_active) || items.find((v) => v.has_history) || items[0]
-          setSelectedId(pick.id)
-        }
-      })
-    },
-    [filterScenario],
-  )
-
-  const reloadAll = useCallback(() => {
-    loadStats()
-    loadJobs()
-    loadVersions(false)
-  }, [loadStats, loadJobs, loadVersions])
+  const loadVersions = useCallback(() => {
+    api.modelVersions().then((r) => setVersions(r.data?.items ?? []))
+  }, [])
 
   useEffect(() => {
+    loadDatasets()
     loadStats()
     loadJobs()
-    loadVersions(true)
-  }, [loadStats, loadJobs, loadVersions])
+    loadVersions()
+    api.trainingParams().then((r) => r.data && setParams((p) => ({ ...p, ...r.data })))
+  }, [loadDatasets, loadStats, loadJobs, loadVersions])
 
   useEffect(() => {
-    if (selectedId === null) {
-      setHistory(null)
+    if (!versions.length || checkedIds.length) return
+    const latest = versions.find((v) => v.has_history)
+    if (latest) setCheckedIds([latest.id])
+  }, [versions, checkedIds])
+
+  useEffect(() => {
+    if (!checkedIds.length) {
+      setHistories([])
       return
     }
-    api.versionHistory(selectedId).then((r) => setHistory(r.data ?? null))
-  }, [selectedId])
+    api.versionsHistory(checkedIds).then((r) => setHistories(r.data?.items ?? []))
+  }, [checkedIds])
 
   const startTraining = useCallback(async () => {
     setTraining(true)
-    setNotice(`正在为「${scenarioLabel(scenario)}」提交训练任务…`)
+    setNotice('训练中（mock 训练机异步训练）…')
     try {
-      await api.createTrainingJob(scenario)
-      setNotice('训练中（mock 训练机异步训练）…')
+      await api.createTrainingJob(selectedDatasetId, params)
       window.setTimeout(() => {
+        api.modelVersions().then((r) => {
+          const items = r.data?.items ?? []
+          setVersions(items)
+          const latest = items.find((v) => v.has_history)
+          if (latest) setCheckedIds([latest.id])
+        })
         loadStats()
         loadJobs()
-        loadVersions(true)
         setNotice('')
         setTraining(false)
       }, 5000)
@@ -171,86 +202,73 @@ export default function Training() {
       setNotice('提交失败，请重试')
       setTraining(false)
     }
-  }, [scenario, loadStats, loadJobs, loadVersions])
+  }, [selectedDatasetId, params, loadStats, loadJobs])
 
   const publish = useCallback(
     async (id: number) => {
       await api.publishVersion(id)
-      setSelectedId(id)
-      reloadAll()
+      loadVersions()
+      loadStats()
     },
-    [reloadAll],
+    [loadVersions, loadStats],
   )
 
-  const rollback = useCallback(async () => {
-    if (!filterScenario) {
-      setNotice('请先选择要回滚的场景')
+  const rollback = useCallback(
+    async (id: number) => {
+      await api.rollbackVersion(id)
+      loadVersions()
+      loadStats()
+    },
+    [loadVersions, loadStats],
+  )
+
+  const confirmDeployTest = useCallback(async () => {
+    if (!deployTarget) return
+    await api.deployTest(deployTarget.id, deployNode)
+    setDeployTarget(null)
+    loadVersions()
+    loadStats()
+  }, [deployTarget, deployNode, loadVersions, loadStats])
+
+  const submitUpload = useCallback(async () => {
+    if (!uploadForm.name.trim()) {
+      setNotice('请填写数据集名称')
       return
     }
-    try {
-      const r = await api.rollbackVersion(filterScenario)
-      setNotice(`已回滚到 ${r.data?.version ?? ''}`)
-      reloadAll()
-    } catch {
-      setNotice('暂无可回滚的历史版本')
-    }
-  }, [filterScenario, reloadAll])
+    await api.uploadDataset({
+      name: uploadForm.name,
+      scenario: uploadForm.scenario,
+      sample_count: uploadForm.sample_count,
+      description: uploadForm.description,
+    })
+    setUploadOpen(false)
+    setUploadForm({ name: '', scenario: 'pre_reflow', sample_count: 100, description: '' })
+    loadDatasets()
+  }, [uploadForm, loadDatasets])
 
-  const deploy = useCallback(
-    async (id: number) => {
-      await api.deployVersion(id)
-      reloadAll()
-    },
-    [reloadAll],
-  )
+  const toggleChecked = (id: number) => {
+    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
 
-  const epochs = history?.history.epochs ?? []
-  const classes = history?.history.classes ?? []
-  const matrix = history?.history.confusion_matrix ?? []
-
-  const chartOptions = useMemo<Record<string, EChartsOption> | null>(() => {
-    if (!epochs.length) return null
+  const chartOptions = useMemo(() => {
+    if (!histories.length) return null
     return {
-      accTrain: lineOption('acc/train', epochs, 'acc_train', '#185FA5'),
-      accVal: lineOption('acc/val', epochs, 'acc_val', '#0F6E56'),
-      lossTrain: lineOption('loss/train', epochs, 'loss_train', '#185FA5'),
-      lossVal: lineOption('loss/val', epochs, 'loss_val', '#0F6E56'),
-      lr: lineOption('lr', epochs, 'lr', '#854F0B', true),
-      confusion: confusionOption(classes, matrix),
+      accTrain: multiLineOption('acc/train', histories, 'acc_train'),
+      accVal: multiLineOption('acc/val', histories, 'acc_val'),
+      lossTrain: multiLineOption('loss/train', histories, 'loss_train'),
+      lossVal: multiLineOption('loss/val', histories, 'loss_val'),
+      lr: multiLineOption('lr', histories, 'lr', true),
     }
-  }, [epochs, classes, matrix])
+  }, [histories])
+
+  const selectedDataset = datasets.find((d) => d.id === selectedDatasetId)
 
   return (
     <div className="page">
       <div className="page__head">
         <div>
           <h1 className="page__title">模型训练</h1>
-          <p className="page__desc">TensorBoard 式训练过程 · 多版本管理 · 发布 / 回滚 / 下发推理机</p>
-        </div>
-        <div className="review-toolbar">
-          <select
-            className="select"
-            value={filterScenario}
-            onChange={(e) => {
-              setFilterScenario(e.target.value)
-              setSelectedId(null)
-              api
-                .modelVersions(e.target.value || undefined)
-                .then((r) => {
-                  const items = r.data?.items ?? []
-                  setVersions(items)
-                  const pick = items.find((v) => v.is_active) || items.find((v) => v.has_history) || items[0]
-                  if (pick) setSelectedId(pick.id)
-                })
-            }}
-          >
-            <option value="">全部场景</option>
-            <option value="pre_reflow">炉前</option>
-            <option value="post_reflow">炉后</option>
-          </select>
-          <button className="btn" onClick={rollback} disabled={!filterScenario}>
-            回滚上一版本
-          </button>
+          <p className="page__desc">数据集 → 训练参数 → 训练过程对比 → 模型管理（发布 / 回滚 / 下发测试）</p>
         </div>
       </div>
 
@@ -266,128 +284,186 @@ export default function Training() {
           <div className="stat-card__value">{stats?.versions ?? '-'}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-card__label">生产版本</div>
+          <div className="stat-card__label">正式线上</div>
           <div className="stat-card__value">{stats?.active_versions ?? '-'}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-card__label">已下发</div>
-          <div className="stat-card__value">{stats?.deployed ?? '-'}</div>
+          <div className="stat-card__label">测试下发</div>
+          <div className="stat-card__value">{stats?.test_deployed ?? '-'}</div>
         </div>
       </div>
 
       <div className="panel">
-        <h3 className="panel__title">发起训练</h3>
-        <div className="infer-control">
-          <select className="select" value={scenario} onChange={(e) => setScenario(e.target.value)}>
-            <option value="pre_reflow">炉前</option>
-            <option value="post_reflow">炉后</option>
-          </select>
-          <button className="btn btn--primary" onClick={startTraining} disabled={training}>
-            {training ? '训练中…' : '开始训练'}
+        <div className="panel-head">
+          <h3 className="panel__title" style={{ margin: 0 }}>
+            1. 训练数据集
+          </h3>
+          <button className="btn btn--sm" onClick={() => setUploadOpen(true)}>
+            上传数据集
           </button>
-          <span className="muted">数据集规模由已复判记录自动推导</span>
         </div>
-      </div>
-
-      <div className="training-split">
-        <div className="panel training-versions">
-          <div className="review-queue__head">
-            <span className="panel__title" style={{ margin: 0 }}>
-              模型版本
-            </span>
-            <span className="muted">{versions.length} 个</span>
-          </div>
-          <div className="training-version-list">
-            {versions.map((v) => (
-              <div
-                key={v.id}
-                className={`training-version-item ${v.id === selectedId ? 'active' : ''}`}
-                onClick={() => setSelectedId(v.id)}
-              >
-                <div className="training-version-item__top">
-                  <span className="version-card__ver">{v.version}</span>
-                  <span className={`tag ${v.scenario}`}>{scenarioLabel(v.scenario)}</span>
-                  {v.is_active && <span className="tag active-tag">生产</span>}
-                  {!v.is_active && v.status === 'archived' && <span className="tag pending">历史</span>}
-                </div>
-                <div className="training-version-item__metrics mono">
-                  mAP {pct(v.metrics?.map)} · 过杀 {pct(v.metrics?.overkill_rate)}
-                </div>
-                <div className="training-version-item__actions">
-                  {!v.is_active && (
-                    <button
-                      className="btn btn--sm btn--primary"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        publish(v.id)
-                      }}
-                    >
-                      发布
-                    </button>
-                  )}
-                  <button
-                    className="btn btn--sm"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      deploy(v.id)
-                    }}
-                  >
-                    下发
-                  </button>
-                </div>
-              </div>
-            ))}
-            {!versions.length && <div className="empty-hint">暂无模型版本</div>}
-          </div>
-        </div>
-
-        <div className="training-charts">
-          {chartOptions ? (
-            <>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.accTrain} height={220} />
-              </div>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.accVal} height={220} />
-              </div>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.lossTrain} height={220} />
-              </div>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.lossVal} height={220} />
-              </div>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.lr} height={220} />
-              </div>
-              <div className="panel chart-panel">
-                <Chart option={chartOptions.confusion} height={220} />
-              </div>
-            </>
-          ) : (
-            <div className="panel">
-              <div className="empty-hint">
-                该版本暂无训练过程数据
-                <br />
-                （历史版本或训练未完成；重新训练可生成曲线）
+        <div className="dataset-list">
+          {datasets.map((d) => (
+            <div
+              key={d.id}
+              className={`dataset-card ${d.id === selectedDatasetId ? 'active' : ''}`}
+              onClick={() => setSelectedDatasetId(d.id)}
+            >
+              <div className="dataset-card__name">{d.name}</div>
+              <div className="dataset-card__meta">
+                <span className="tag neutral">{kindLabel(d.kind)}</span>
+                <span className="muted">
+                  {d.scenario === 'mixed' ? '混合' : scenarioLabel(d.scenario)} · {d.sample_count} 样本
+                </span>
               </div>
             </div>
-          )}
+          ))}
+          {!datasets.length && <div className="empty-hint">暂无数据集</div>}
         </div>
       </div>
 
       <div className="panel">
-        <h3 className="panel__title">训练任务</h3>
+        <h3 className="panel__title">2. 训练</h3>
+        <div className="training-form">
+          <div className="training-form__dataset">
+            当前数据集：
+            <strong>{selectedDataset?.name ?? '-'}</strong>
+            <span className="muted">
+              （{selectedDataset?.sample_count ?? 0} 样本
+              {selectedDataset?.kind === 'yesterday' ? ' · 增量训练' : ' · 基础训练'}）
+            </span>
+          </div>
+          <div className="param-grid">
+            <label className="param-item">
+              <span>训练轮数 epochs</span>
+              <input
+                type="number"
+                min={8}
+                max={200}
+                value={params.epochs}
+                onChange={(e) => setParams({ ...params, epochs: Number(e.target.value) })}
+              />
+            </label>
+            <label className="param-item">
+              <span>批大小 batch_size</span>
+              <input
+                type="number"
+                min={1}
+                value={params.batch_size}
+                onChange={(e) => setParams({ ...params, batch_size: Number(e.target.value) })}
+              />
+            </label>
+            <label className="param-item">
+              <span>学习率 learning_rate</span>
+              <input
+                type="number"
+                step="0.0001"
+                value={params.learning_rate}
+                onChange={(e) => setParams({ ...params, learning_rate: Number(e.target.value) })}
+              />
+            </label>
+            <label className="param-item">
+              <span>优化器 optimizer</span>
+              <select
+                value={params.optimizer}
+                onChange={(e) => setParams({ ...params, optimizer: e.target.value })}
+              >
+                <option value="Adam">Adam</option>
+                <option value="AdamW">AdamW</option>
+                <option value="SGD">SGD</option>
+              </select>
+            </label>
+            <label className="param-item">
+              <span>模型架构</span>
+              <select
+                value={params.model_arch}
+                onChange={(e) => setParams({ ...params, model_arch: e.target.value })}
+              >
+                <option value="YOLOv8">YOLOv8</option>
+                <option value="RT-DETR">RT-DETR</option>
+                <option value="Faster R-CNN">Faster R-CNN</option>
+              </select>
+            </label>
+            <div className="param-item">
+              <span>数据增强</span>
+              <div
+                className={`switch ${params.augmentation ? 'on' : ''}`}
+                onClick={() => setParams({ ...params, augmentation: !params.augmentation })}
+              />
+            </div>
+          </div>
+          <div className="infer-control" style={{ marginTop: 12 }}>
+            <button className="btn btn--primary" onClick={startTraining} disabled={training}>
+              {training ? '训练中…' : '开始训练'}
+            </button>
+            <span className="muted">参数保持默认即为默认配置训练；修改即为定制化训练</span>
+          </div>
+        </div>
+
+        <div className="tensorboard">
+          <div className="tb-versions">
+            <div className="tb-versions__head">模型版本</div>
+            <div className="tb-versions__list">
+              {versions.map((v) => (
+                <label key={v.id} className="tb-version-item">
+                  <input
+                    type="checkbox"
+                    checked={checkedIds.includes(v.id)}
+                    onChange={() => toggleChecked(v.id)}
+                  />
+                  <span className="tb-version-item__name">{v.version}</span>
+                  <span className="muted tb-version-item__scenario">{scenarioLabel(v.scenario)}</span>
+                  {v.is_active && <span className="tag active-tag">线上</span>}
+                </label>
+              ))}
+              {!versions.length && <div className="empty-hint">暂无版本</div>}
+            </div>
+          </div>
+
+          <div className="tb-charts">
+            {chartOptions && histories.length ? (
+              <>
+                <div className="panel chart-panel">
+                  <Chart option={chartOptions.accTrain} height={220} />
+                </div>
+                <div className="panel chart-panel">
+                  <Chart option={chartOptions.accVal} height={220} />
+                </div>
+                <div className="panel chart-panel">
+                  <Chart option={chartOptions.lossTrain} height={220} />
+                </div>
+                <div className="panel chart-panel">
+                  <Chart option={chartOptions.lossVal} height={220} />
+                </div>
+                <div className="panel chart-panel">
+                  <Chart option={chartOptions.lr} height={220} />
+                </div>
+                {histories.map((h) => (
+                  <div className="panel chart-panel" key={`cm-${h.id}`}>
+                    <Chart option={confusionOption(h)} height={220} />
+                  </div>
+                ))}
+              </>
+            ) : (
+              <div className="panel">
+                <div className="empty-hint">勾选左侧版本查看训练曲线</div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h3 className="panel__title">3. 训练任务</h3>
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
-                <th>任务 ID</th>
-                <th>场景</th>
+                <th>任务</th>
                 <th>数据集</th>
+                <th>参数</th>
                 <th>状态</th>
-                <th>mAP</th>
-                <th>精确率</th>
-                <th>召回率</th>
+                <th>产出模型</th>
                 <th>创建时间</th>
               </tr>
             </thead>
@@ -395,22 +471,26 @@ export default function Training() {
               {jobs.map((j) => (
                 <tr key={j.id} style={{ cursor: 'default' }}>
                   <td>#{j.id}</td>
-                  <td>
-                    <span className={`tag ${j.scenario}`}>{scenarioLabel(j.scenario)}</span>
+                  <td>{j.dataset_name}</td>
+                  <td className="mono">
+                    epochs {String(j.params?.epochs ?? '-')} · {String(j.params?.optimizer ?? '-')}
                   </td>
-                  <td>{j.dataset_size}</td>
                   <td>
                     <span className={`tag ${j.status}`}>{JOB_STATUS[j.status] ?? j.status}</span>
                   </td>
-                  <td className="mono">{pct(j.metrics?.map)}</td>
-                  <td className="mono">{pct(j.metrics?.precision)}</td>
-                  <td className="mono">{pct(j.metrics?.recall)}</td>
+                  <td>
+                    {j.model_version ? (
+                      <span className="tag neutral">{j.model_version}</span>
+                    ) : (
+                      <span className="muted">-</span>
+                    )}
+                  </td>
                   <td className="mono">{j.created_at?.replace('T', ' ')}</td>
                 </tr>
               ))}
               {!jobs.length && (
                 <tr>
-                  <td colSpan={8} className="table-empty">
+                  <td colSpan={6} className="table-empty">
                     暂无训练任务
                   </td>
                 </tr>
@@ -419,6 +499,138 @@ export default function Training() {
           </table>
         </div>
       </div>
+
+      <div className="panel">
+        <h3 className="panel__title">4. 模型管理</h3>
+        <div className="model-list">
+          {versions.map((v) => (
+            <div key={v.id} className={`model-row ${v.is_active ? 'active' : ''}`}>
+              <div className="model-row__main">
+                <div className="model-row__title">
+                  <span className="version-card__ver">{v.version}</span>
+                  <span className={`tag ${v.scenario}`}>{scenarioLabel(v.scenario)}</span>
+                  <span className="tag neutral">{v.training_mode === 'incremental' ? '增量' : '基础'}</span>
+                  {v.is_active && <span className="tag active-tag">正式线上</span>}
+                </div>
+                <div className="model-row__metrics">
+                  <span>acc {pct(v.metrics?.acc)}</span>
+                  <span>mAP {pct(v.metrics?.map)}</span>
+                  <span>精确率 {pct(v.metrics?.precision)}</span>
+                  <span>召回率 {pct(v.metrics?.recall)}</span>
+                  <span>过杀率 {pct(v.metrics?.overkill_rate)}</span>
+                </div>
+                {v.deployed_to && (
+                  <div className="muted model-row__deploy">已发布：{v.deployed_to}</div>
+                )}
+                {v.test_deployed_to && (
+                  <div className="muted model-row__deploy">测试分发：{v.test_deployed_to}</div>
+                )}
+              </div>
+              <div className="model-row__actions">
+                {!v.is_active && v.status === 'candidate' && (
+                  <button className="btn btn--sm btn--primary" onClick={() => publish(v.id)}>
+                    发布
+                  </button>
+                )}
+                {!v.is_active && v.status === 'archived' && (
+                  <button className="btn btn--sm" onClick={() => rollback(v.id)}>
+                    回滚
+                  </button>
+                )}
+                <button
+                  className="btn btn--sm"
+                  onClick={() => {
+                    setDeployNode('inference-1')
+                    setDeployTarget(v)
+                  }}
+                >
+                  下发测试
+                </button>
+              </div>
+            </div>
+          ))}
+          {!versions.length && <div className="empty-hint">暂无模型版本</div>}
+        </div>
+      </div>
+
+      {deployTarget && (
+        <div className="modal-mask" onClick={() => setDeployTarget(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal__title">
+              下发测试 · {deployTarget.version}（{scenarioLabel(deployTarget.scenario)}）
+            </h3>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              选择一台推理机进行测试，测试机器不参与后续正式发布
+            </p>
+            <select
+              className="select"
+              style={{ width: '100%', marginBottom: 16 }}
+              value={deployNode}
+              onChange={(e) => setDeployNode(e.target.value)}
+            >
+              {INFERENCE_NODES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <div className="modal__actions">
+              <button className="btn" onClick={() => setDeployTarget(null)}>
+                取消
+              </button>
+              <button className="btn btn--primary" onClick={confirmDeployTest}>
+                确认下发
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {uploadOpen && (
+        <div className="modal-mask" onClick={() => setUploadOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal__title">上传数据集</h3>
+            <label className="param-item" style={{ display: 'block', marginBottom: 12 }}>
+              <span>数据集名称</span>
+              <input
+                value={uploadForm.name}
+                onChange={(e) => setUploadForm({ ...uploadForm, name: e.target.value })}
+                placeholder="如：炉前 10 月数据集"
+              />
+            </label>
+            <label className="param-item" style={{ display: 'block', marginBottom: 12 }}>
+              <span>场景</span>
+              <select
+                value={uploadForm.scenario}
+                onChange={(e) => setUploadForm({ ...uploadForm, scenario: e.target.value })}
+              >
+                <option value="pre_reflow">炉前</option>
+                <option value="post_reflow">炉后</option>
+                <option value="mixed">混合</option>
+              </select>
+            </label>
+            <label className="param-item" style={{ display: 'block', marginBottom: 16 }}>
+              <span>样本数</span>
+              <input
+                type="number"
+                min={1}
+                value={uploadForm.sample_count}
+                onChange={(e) =>
+                  setUploadForm({ ...uploadForm, sample_count: Number(e.target.value) })
+                }
+              />
+            </label>
+            <div className="modal__actions">
+              <button className="btn" onClick={() => setUploadOpen(false)}>
+                取消
+              </button>
+              <button className="btn btn--primary" onClick={submitUpload}>
+                上传
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

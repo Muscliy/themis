@@ -165,13 +165,37 @@ export interface ReviewStats {
   handled: number
 }
 
+export interface DatasetItem {
+  id: number
+  name: string
+  kind: string
+  scenario: string
+  sample_count: number
+  description: string
+  created_at: string
+}
+
+export interface TrainingParams {
+  epochs: number
+  batch_size: number
+  learning_rate: number
+  optimizer: string
+  model_arch: string
+  augmentation: boolean
+}
+
 export interface TrainingJobItem {
   id: number
+  dataset_id: number | null
+  dataset_name: string
   scenario: string
   dataset_size: number
+  training_mode: string
+  params: Partial<TrainingParams> & Record<string, unknown>
   status: string
   metrics: Record<string, number>
   model_version_id: number | null
+  model_version: string
   created_at: string
   finished_at: string | null
 }
@@ -184,9 +208,13 @@ export interface ModelVersionItem {
   metrics: Record<string, number>
   status: string
   is_active: boolean
+  training_mode: string
+  params: Partial<TrainingParams> & Record<string, unknown>
   source_job_id: number | null
   deployed_to: string
   deployed_at: string | null
+  test_deployed_to: string
+  test_deployed_at: string | null
   created_at: string
   has_history: boolean
 }
@@ -197,6 +225,7 @@ export interface TrainingStats {
   versions: number
   active_versions: number
   deployed: number
+  test_deployed: number
 }
 
 export interface EpochPoint {
@@ -289,15 +318,30 @@ export const api = {
 
   trainingStats: () => request<TrainingStats>('/training/stats'),
 
+  trainingParams: () => request<TrainingParams>('/training/params'),
+
+  datasets: () => request<{ items: DatasetItem[]; total: number }>('/datasets'),
+
+  uploadDataset: (payload: {
+    name: string
+    scenario: string
+    sample_count: number
+    description?: string
+  }) =>
+    request<DatasetItem>('/datasets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   trainingJobs: (scenario?: string) =>
     request<{ items: TrainingJobItem[]; total: number }>(
       `/training/jobs${scenario ? `?scenario=${scenario}` : ''}`,
     ),
 
-  createTrainingJob: (scenario: string) =>
+  createTrainingJob: (datasetId: number, params: Partial<TrainingParams>) =>
     request<TrainingJobItem>('/training/jobs', {
       method: 'POST',
-      body: JSON.stringify({ scenario }),
+      body: JSON.stringify({ dataset_id: datasetId, params }),
     }),
 
   modelVersions: (scenario?: string) =>
@@ -305,20 +349,21 @@ export const api = {
       `/training/versions${scenario ? `?scenario=${scenario}` : ''}`,
     ),
 
-  activateVersion: (id: number) =>
-    request<ModelVersionItem>(`/training/versions/${id}/activate`, { method: 'POST' }),
-
-  deployVersion: (id: number) =>
-    request<ModelVersionItem>(`/training/versions/${id}/deploy`, { method: 'POST' }),
-
-  versionHistory: (id: number) => request<TrainingHistory>(`/training/versions/${id}/history`),
+  versionsHistory: (ids: number[]) =>
+    request<{ items: TrainingHistory[]; total: number }>(
+      `/training/history?ids=${ids.join(',')}`,
+    ),
 
   publishVersion: (id: number) =>
     request<ModelVersionItem>(`/training/versions/${id}/publish`, { method: 'POST' }),
 
-  rollbackVersion: (scenario: string) =>
-    request<ModelVersionItem>(`/training/versions/rollback?scenario=${scenario}`, {
+  rollbackVersion: (id: number) =>
+    request<ModelVersionItem>(`/training/versions/${id}/rollback`, { method: 'POST' }),
+
+  deployTest: (id: number, node: string) =>
+    request<ModelVersionItem>(`/training/versions/${id}/deploy-test`, {
       method: 'POST',
+      body: JSON.stringify({ node }),
     }),
 }
 

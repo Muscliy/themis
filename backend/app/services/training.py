@@ -59,6 +59,7 @@ def _version_to_dict(v: ModelVersion) -> dict:
         "deployed_to": v.deployed_to,
         "deployed_at": v.deployed_at.isoformat(timespec="seconds") if v.deployed_at else None,
         "created_at": v.created_at.isoformat(timespec="seconds"),
+        "has_history": bool(v.history),
     }
 
 
@@ -116,6 +117,7 @@ async def _collect_results(job_id: int, task_id: int) -> None:
 
         result = await client.fetch_result(task_id)
         metrics = result.get("metrics", {})
+        history = result.get("history", {})
 
         version_no = (
             await db.scalar(
@@ -130,6 +132,7 @@ async def _collect_results(job_id: int, task_id: int) -> None:
             version=f"v{version_no + 1}",
             name=result.get("model_name", ""),
             metrics=metrics,
+            history=history,
             status="candidate",
             source_job_id=job.id,
         )
@@ -194,6 +197,60 @@ async def deploy_version(db: AsyncSession, version_id: int) -> dict:
     await db.commit()
     await db.refresh(version)
     return _version_to_dict(version)
+
+
+async def publish_version(db: AsyncSession, version_id: int) -> dict:
+    """发布版本：激活 + 下发推理机（候选 → 生产），同场景旧版本归档。"""
+    version = await db.get(ModelVersion, version_id)
+    if version is None:
+        raise ValueError("模型版本不存在")
+
+    same_scenario = (
+        await db.scalars(select(ModelVersion).where(ModelVersion.scenario == version.scenario))
+    ).all()
+    now = datetime.now()
+    for v in same_scenario:
+        if v.id == version.id:
+            v.is_active = True
+            v.status = "active"
+            v.deployed_to = ",".join(INFERENCE_NODES)
+            v.deployed_at = now
+        else:
+            v.is_active = False
+            v.status = "archived"
+
+    await db.commit()
+    await db.refresh(version)
+    return _version_to_dict(version)
+
+
+async def rollback_version(db: AsyncSession, scenario: str) -> dict:
+    """一键回滚：重新发布上一个归档版本（即上一代生产版本）。"""
+    archived = await db.scalar(
+        select(ModelVersion)
+        .where(ModelVersion.scenario == scenario, ModelVersion.status == "archived")
+        .order_by(ModelVersion.id.desc())
+        .limit(1)
+    )
+    if archived is None:
+        raise ValueError("该场景暂无可回滚的历史版本")
+    return await publish_version(db, archived.id)
+
+
+async def get_version_history(db: AsyncSession, version_id: int) -> dict | None:
+    """获取某版本的训练过程数据（epochs 曲线 + 混淆矩阵）。"""
+    version = await db.get(ModelVersion, version_id)
+    if version is None:
+        return None
+    return {
+        "id": version.id,
+        "version": version.version,
+        "scenario": version.scenario,
+        "name": version.name,
+        "metrics": version.metrics or {},
+        "status": version.status,
+        "history": version.history or {},
+    }
 
 
 async def training_stats(db: AsyncSession) -> dict:

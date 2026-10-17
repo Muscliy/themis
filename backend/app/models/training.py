@@ -26,7 +26,7 @@ class TrainingJob(Base):
 
 
 class ModelVersion(Base):
-    """模型版本（可保留多版本，支持激活 / 回退 / 下发）。"""
+    """模型版本（可保留多版本，支持发布 / 回滚 / 下发）。"""
 
     __tablename__ = "model_versions"
 
@@ -35,7 +35,9 @@ class ModelVersion(Base):
     version: Mapped[str] = mapped_column(String(32))  # v1 / v2 …
     name: Mapped[str] = mapped_column(String(128), default="")
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
-    # candidate（候选）/ active（当前激活）/ archived（历史归档）
+    # 训练过程数据（TensorBoard 式）：epochs 指标曲线 + 混淆矩阵
+    history: Mapped[dict] = mapped_column(JSON, default=dict)
+    # candidate（候选）/ active（生产/激活）/ archived（历史归档）
     status: Mapped[str] = mapped_column(String(16), default="candidate")
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     source_job_id: Mapped[int | None] = mapped_column(

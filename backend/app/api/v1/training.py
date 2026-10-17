@@ -1,4 +1,4 @@
-"""模型训练 API：创建训练任务 → 异步 mock 训练 → 模型版本管理 → 下发推理机。"""
+"""模型训练 API：创建训练任务 → 异步 mock 训练 → 版本管理（发布/回滚）→ 下发推理机。"""
 
 from __future__ import annotations
 
@@ -47,9 +47,42 @@ async def stats(db: AsyncSession = Depends(get_db)) -> ApiResponse:
     return ok(data=await training_service.training_stats(db))
 
 
+@router.post("/versions/rollback", response_model=ApiResponse)
+async def rollback_version(
+    scenario: str = Query(..., description="场景"), db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """一键回滚到该场景的上一代生产版本。"""
+    try:
+        version = await training_service.rollback_version(db, scenario)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=version, message="已回滚到上一版本")
+
+
+@router.get("/versions/{version_id}/history", response_model=ApiResponse)
+async def version_history(
+    version_id: int, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """训练过程数据（epochs 曲线 + 混淆矩阵）。"""
+    data = await training_service.get_version_history(db, version_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="模型版本不存在")
+    return ok(data=data)
+
+
+@router.post("/versions/{version_id}/publish", response_model=ApiResponse)
+async def publish_version(version_id: int, db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    """发布版本：激活 + 下发推理机。"""
+    try:
+        version = await training_service.publish_version(db, version_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=version, message="版本已发布并下发推理机")
+
+
 @router.post("/versions/{version_id}/activate", response_model=ApiResponse)
 async def activate_version(version_id: int, db: AsyncSession = Depends(get_db)) -> ApiResponse:
-    """激活模型版本（回退即激活历史版本）。"""
+    """激活模型版本（仅切换当前版本，不下发）。"""
     try:
         version = await training_service.activate_version(db, version_id)
     except ValueError as exc:

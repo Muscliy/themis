@@ -1338,3 +1338,17 @@ a {
     align-items: stretch;
   }
 }
+
+.tb-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tb-version-item.live {
+  color: var(--brand);
+  font-weight: 500;
+  cursor: default;
+}

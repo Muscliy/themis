@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EChartsOption } from 'echarts'
 import {
   api,
@@ -9,6 +9,7 @@ import {
   type TrainingHistory,
   type TrainingJobItem,
   type TrainingParams,
+  type TrainingProgress,
   type TrainingStats,
 } from '../api/client'
 import Chart from '../components/Chart'
@@ -24,6 +25,9 @@ const JOB_STATUS: Record<string, string> = {
 
 const INFERENCE_NODES = ['inference-1', 'inference-2', 'inference-3', 'inference-4']
 const COLORS = ['#185FA5', '#0F6E56', '#854F0B', '#993C1D', '#993556', '#444441']
+// 版本固定配色：同一版本在左侧色点与右侧曲线保持同一颜色（TensorBoard 式）
+const versionColor = (id: number): string => COLORS[Math.abs(id) % COLORS.length]
+const LIVE_ID = 0
 
 const kindLabel = (k: string): string =>
   ({ yesterday: '昨日 AOI', snapshot: '训练集', upload: '上传' })[k] ?? k
@@ -49,7 +53,7 @@ function multiLineOption(
       axisLabel: { fontSize: 10 },
     },
     yAxis: { type: 'value', scale: true, axisLabel: { fontSize: 10 } },
-    series: histories.map((h, i) => ({
+    series: histories.map((h) => ({
       name: `${h.version}·${scenarioLabel(h.scenario)}`,
       type: 'line',
       data: (h.history.epochs ?? []).map((e) => Number(e[key])),
@@ -57,7 +61,7 @@ function multiLineOption(
       step: step ? 'end' : undefined,
       showSymbol: false,
       lineStyle: { width: 1.5 },
-      itemStyle: { color: COLORS[i % COLORS.length] },
+      itemStyle: { color: versionColor(h.id) },
     })),
   }
 }
@@ -128,6 +132,7 @@ export default function Training() {
   const [checkedIds, setCheckedIds] = useState<number[]>([])
   const [histories, setHistories] = useState<TrainingHistory[]>([])
   const [training, setTraining] = useState(false)
+  const [liveProgress, setLiveProgress] = useState<TrainingProgress | null>(null)
   const [notice, setNotice] = useState('')
   const [deployTarget, setDeployTarget] = useState<ModelVersionItem | null>(null)
   const [deployNode, setDeployNode] = useState('inference-1')
@@ -181,23 +186,48 @@ export default function Training() {
     api.versionsHistory(checkedIds).then((r) => setHistories(r.data?.items ?? []))
   }, [checkedIds])
 
+  const pollRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (pollRef.current) window.clearInterval(pollRef.current)
+    },
+    [],
+  )
+
   const startTraining = useCallback(async () => {
     setTraining(true)
-    setNotice('训练中（mock 训练机异步训练）…')
+    setNotice('训练中（mock 训练机逐 epoch 训练）…')
+    setLiveProgress(null)
     try {
-      await api.createTrainingJob(selectedDatasetId, params)
-      window.setTimeout(() => {
-        api.modelVersions().then((r) => {
-          const items = r.data?.items ?? []
+      const created = await api.createTrainingJob(selectedDatasetId, params)
+      const job = created.data
+      if (!job) {
+        setTraining(false)
+        return
+      }
+
+      if (pollRef.current) window.clearInterval(pollRef.current)
+      pollRef.current = window.setInterval(async () => {
+        const r = await api.jobProgress(job.id)
+        const p = r.data
+        if (!p) return
+        setLiveProgress(p)
+        if (p.status === 'done' || p.status === 'not_found') {
+          if (pollRef.current) window.clearInterval(pollRef.current)
+          pollRef.current = null
+          const vr = await api.modelVersions()
+          const items = vr.data?.items ?? []
           setVersions(items)
           const latest = items.find((v) => v.has_history)
           if (latest) setCheckedIds([latest.id])
-        })
-        loadStats()
-        loadJobs()
-        setNotice('')
-        setTraining(false)
-      }, 5000)
+          loadStats()
+          loadJobs()
+          setLiveProgress(null)
+          setTraining(false)
+          setNotice('')
+        }
+      }, 400)
     } catch {
       setNotice('提交失败，请重试')
       setTraining(false)
@@ -250,18 +280,35 @@ export default function Training() {
     setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
-  const chartOptions = useMemo(() => {
-    if (!histories.length) return null
-    return {
-      accTrain: multiLineOption('acc/train', histories, 'acc_train'),
-      accVal: multiLineOption('acc/val', histories, 'acc_val'),
-      lossTrain: multiLineOption('loss/train', histories, 'loss_train'),
-      lossVal: multiLineOption('loss/val', histories, 'loss_val'),
-      lr: multiLineOption('lr', histories, 'lr', true),
-    }
-  }, [histories])
-
   const selectedDataset = datasets.find((d) => d.id === selectedDatasetId)
+
+  const displayHistories = useMemo<TrainingHistory[]>(() => {
+    if (training && liveProgress?.epochs?.length) {
+      return [
+        {
+          id: LIVE_ID,
+          version: '训练中',
+          scenario: selectedDataset?.scenario ?? 'pre_reflow',
+          name: '',
+          metrics: {},
+          status: 'running',
+          history: { epochs: liveProgress.epochs },
+        },
+      ]
+    }
+    return histories
+  }, [training, liveProgress, histories, selectedDataset])
+
+  const chartOptions = useMemo(() => {
+    if (!displayHistories.length) return null
+    return {
+      accTrain: multiLineOption('acc/train', displayHistories, 'acc_train'),
+      accVal: multiLineOption('acc/val', displayHistories, 'acc_val'),
+      lossTrain: multiLineOption('loss/train', displayHistories, 'loss_train'),
+      lossVal: multiLineOption('loss/val', displayHistories, 'loss_val'),
+      lr: multiLineOption('lr', displayHistories, 'lr', true),
+    }
+  }, [displayHistories])
 
   return (
     <div className="page">
@@ -402,8 +449,24 @@ export default function Training() {
 
         <div className="tensorboard">
           <div className="tb-versions">
-            <div className="tb-versions__head">模型版本</div>
+            <div className="tb-versions__head">
+              模型版本
+              {training && liveProgress && (
+                <span className="muted" style={{ marginLeft: 8 }}>
+                  {liveProgress.epoch}/{liveProgress.total}
+                </span>
+              )}
+            </div>
             <div className="tb-versions__list">
+              {training && (
+                <div className="tb-version-item live">
+                  <span className="tb-dot" style={{ background: versionColor(LIVE_ID) }} />
+                  <span className="tb-version-item__name">训练中…</span>
+                  <span className="muted tb-version-item__scenario">
+                    {liveProgress ? `${liveProgress.epoch}/${liveProgress.total}` : '提交中'}
+                  </span>
+                </div>
+              )}
               {versions.map((v) => (
                 <label key={v.id} className="tb-version-item">
                   <input
@@ -411,17 +474,18 @@ export default function Training() {
                     checked={checkedIds.includes(v.id)}
                     onChange={() => toggleChecked(v.id)}
                   />
+                  <span className="tb-dot" style={{ background: versionColor(v.id) }} />
                   <span className="tb-version-item__name">{v.version}</span>
                   <span className="muted tb-version-item__scenario">{scenarioLabel(v.scenario)}</span>
                   {v.is_active && <span className="tag active-tag">线上</span>}
                 </label>
               ))}
-              {!versions.length && <div className="empty-hint">暂无版本</div>}
+              {!versions.length && !training && <div className="empty-hint">暂无版本</div>}
             </div>
           </div>
 
           <div className="tb-charts">
-            {chartOptions && histories.length ? (
+            {chartOptions ? (
               <>
                 <div className="panel chart-panel">
                   <Chart option={chartOptions.accTrain} height={220} />
@@ -438,11 +502,12 @@ export default function Training() {
                 <div className="panel chart-panel">
                   <Chart option={chartOptions.lr} height={220} />
                 </div>
-                {histories.map((h) => (
-                  <div className="panel chart-panel" key={`cm-${h.id}`}>
-                    <Chart option={confusionOption(h)} height={220} />
-                  </div>
-                ))}
+                {!training &&
+                  histories.map((h) => (
+                    <div className="panel chart-panel" key={`cm-${h.id}`}>
+                      <Chart option={confusionOption(h)} height={220} />
+                    </div>
+                  ))}
               </>
             ) : (
               <div className="panel">

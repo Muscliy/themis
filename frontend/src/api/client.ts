@@ -251,6 +251,13 @@ export interface TrainingHistory {
   }
 }
 
+export interface TrainingProgress {
+  status: string
+  epoch: number
+  total: number
+  epochs: EpochPoint[]
+}
+
 // ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
@@ -343,6 +350,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ dataset_id: datasetId, params }),
     }),
+
+  jobProgress: (id: number) => request<TrainingProgress>(`/training/jobs/${id}/progress`),
 
   modelVersions: (scenario?: string) =>
     request<{ items: ModelVersionItem[]; total: number }>(

@@ -440,17 +440,6 @@ export default function Training() {
                 <option value="SGD">SGD</option>
               </select>
             </label>
-            <label className="param-item">
-              <span>模型架构</span>
-              <select
-                value={params.model_arch}
-                onChange={(e) => setParams({ ...params, model_arch: e.target.value })}
-              >
-                <option value="YOLOv8">YOLOv8</option>
-                <option value="RT-DETR">RT-DETR</option>
-                <option value="Faster R-CNN">Faster R-CNN</option>
-              </select>
-            </label>
             <div className="param-item">
               <span>数据增强</span>
               <div

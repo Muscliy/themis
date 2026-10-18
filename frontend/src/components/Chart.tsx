@@ -23,7 +23,8 @@ export default function Chart({ option, height = 320 }: Props) {
   }, [])
 
   useEffect(() => {
-    chartRef.current?.setOption(option)
+    // replaceMerge：当 series 数量减少（取消勾选版本）时移除旧 series，避免曲线残留
+    chartRef.current?.setOption(option, { replaceMerge: ['series'] })
   }, [option])
 
   return <div ref={containerRef} style={{ width: '100%', height }} />

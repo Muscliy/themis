@@ -24,7 +24,17 @@ const JOB_STATUS: Record<string, string> = {
 }
 
 const INFERENCE_NODES = ['inference-1', 'inference-2', 'inference-3', 'inference-4']
-const COLORS = ['#185FA5', '#0F6E56', '#854F0B', '#993C1D', '#993556', '#444441']
+// TensorBoard 风格鲜亮配色（Material 色阶，浅色背景下清晰）
+const COLORS = [
+  '#e53935',
+  '#1e88e5',
+  '#43a047',
+  '#fb8c00',
+  '#8e24aa',
+  '#00acc1',
+  '#f4511e',
+  '#3949ab',
+]
 // 版本固定配色：同一版本在左侧色点与右侧曲线保持同一颜色（TensorBoard 式）
 const versionColor = (id: number): string => COLORS[Math.abs(id) % COLORS.length]
 const LIVE_ID = 0
@@ -109,9 +119,20 @@ function confusionOption(history: TrainingHistory): EChartsOption {
       itemWidth: 10,
       itemHeight: 80,
       textStyle: { fontSize: 10 },
-      inRange: { color: ['#E6F1FB', '#185FA5'] },
+      inRange: { color: ['#e8f0fe', '#8ab4f8'] },
     },
-    series: [{ type: 'heatmap', data, label: { show: false } }],
+    series: [
+      {
+        type: 'heatmap',
+        data,
+        label: {
+          show: true,
+          fontSize: 10,
+          formatter: (p: any) => String((p.value as number[])[2]),
+          color: '#1a237e',
+        },
+      },
+    ],
   }
 }
 
@@ -136,6 +157,10 @@ export default function Training() {
   const [notice, setNotice] = useState('')
   const [deployTarget, setDeployTarget] = useState<ModelVersionItem | null>(null)
   const [deployNode, setDeployNode] = useState('inference-1')
+  const [confirmAction, setConfirmAction] = useState<{
+    type: 'publish' | 'rollback'
+    version: ModelVersionItem
+  } | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadForm, setUploadForm] = useState({
     name: '',
@@ -234,23 +259,18 @@ export default function Training() {
     }
   }, [selectedDatasetId, params, loadStats, loadJobs])
 
-  const publish = useCallback(
-    async (id: number) => {
-      await api.publishVersion(id)
-      loadVersions()
-      loadStats()
-    },
-    [loadVersions, loadStats],
-  )
-
-  const rollback = useCallback(
-    async (id: number) => {
-      await api.rollbackVersion(id)
-      loadVersions()
-      loadStats()
-    },
-    [loadVersions, loadStats],
-  )
+  const runConfirmAction = useCallback(async () => {
+    if (!confirmAction) return
+    const { type, version } = confirmAction
+    if (type === 'publish') {
+      await api.publishVersion(version.id)
+    } else {
+      await api.rollbackVersion(version.id)
+    }
+    setConfirmAction(null)
+    loadVersions()
+    loadStats()
+  }, [confirmAction, loadVersions, loadStats])
 
   const confirmDeployTest = useCallback(async () => {
     if (!deployTarget) return
@@ -593,12 +613,18 @@ export default function Training() {
               </div>
               <div className="model-row__actions">
                 {!v.is_active && v.status === 'candidate' && (
-                  <button className="btn btn--sm btn--primary" onClick={() => publish(v.id)}>
+                  <button
+                    className="btn btn--sm btn--primary"
+                    onClick={() => setConfirmAction({ type: 'publish', version: v })}
+                  >
                     发布
                   </button>
                 )}
                 {!v.is_active && v.status === 'archived' && (
-                  <button className="btn btn--sm" onClick={() => rollback(v.id)}>
+                  <button
+                    className="btn btn--sm"
+                    onClick={() => setConfirmAction({ type: 'rollback', version: v })}
+                  >
                     回滚
                   </button>
                 )}
@@ -645,6 +671,33 @@ export default function Training() {
               </button>
               <button className="btn btn--primary" onClick={confirmDeployTest}>
                 确认下发
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="modal-mask" onClick={() => setConfirmAction(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal__title">
+              {confirmAction.type === 'publish' ? '发布模型' : '回滚模型'}
+            </h3>
+            <p className="muted" style={{ marginBottom: 16 }}>
+              确定要将{' '}
+              <strong>
+                {confirmAction.version.version}（{scenarioLabel(confirmAction.version.scenario)}）
+              </strong>{' '}
+              {confirmAction.type === 'publish'
+                ? '发布到全部推理机吗？'
+                : '回滚为正式线上并下发全部推理机吗？当前正式线上版本将被归档。'}
+            </p>
+            <div className="modal__actions">
+              <button className="btn" onClick={() => setConfirmAction(null)}>
+                取消
+              </button>
+              <button className="btn btn--primary" onClick={runConfirmAction}>
+                确认{confirmAction.type === 'publish' ? '发布' : '回滚'}
               </button>
             </div>
           </div>

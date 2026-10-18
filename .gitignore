@@ -39,3 +39,6 @@ mlruns/
 
 # ---- WorkBuddy 本地数据（不入库）----
 .workbuddy/
+
+# ---- 参考数据（TensorBoard events 等）----
+resource/

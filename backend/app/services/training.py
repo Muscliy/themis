@@ -29,6 +29,19 @@ INFERENCE_NODES = ["inference-1", "inference-2", "inference-3", "inference-4"]
 
 _background_tasks: set[asyncio.Task] = set()
 
+# 训练任务 id → mock 训练机 task id（用于查询实时训练进度）
+_job_task_map: dict[int, int] = {}
+
+
+def get_job_progress(job_id: int) -> dict:
+    """查询训练任务的实时进度（mock 训练机逐 epoch 推进）。"""
+    task_id = _job_task_map.get(job_id)
+    if task_id is None:
+        return {"status": "not_found", "epoch": 0, "total": 0, "epochs": []}
+    from app.training.service import service as mock_service
+
+    return mock_service.get_progress(task_id)
+
 
 def _spawn(coro) -> None:
     task = asyncio.create_task(coro)
@@ -105,6 +118,7 @@ async def create_job(
     await db.commit()
     await db.refresh(job)
 
+    _job_task_map[job.id] = task["id"]
     _spawn(_collect_results(job.id, task["id"]))
     return _job_to_dict(job)
 
@@ -211,22 +225,21 @@ async def get_versions_history(db: AsyncSession, version_ids: list[int]) -> dict
 
 
 async def publish_version(db: AsyncSession, version_id: int) -> dict:
-    """发布：设为正式线上 + 下发全部推理机，同场景旧版本归档。"""
+    """发布：设为正式线上 + 下发全部推理机（全局互斥，同时只有一个正式线上）。"""
     version = await db.get(ModelVersion, version_id)
     if version is None:
         raise ValueError("模型版本不存在")
 
-    same_scenario = (
-        await db.scalars(select(ModelVersion).where(ModelVersion.scenario == version.scenario))
-    ).all()
+    all_versions = (await db.scalars(select(ModelVersion))).all()
     now = datetime.now()
-    for v in same_scenario:
+    for v in all_versions:
         if v.id == version.id:
             v.is_active = True
             v.status = "active"
             v.deployed_to = ",".join(INFERENCE_NODES)
             v.deployed_at = now
-        else:
+        elif v.is_active:
+            # 全局唯一：原正式线上版本归档
             v.is_active = False
             v.status = "archived"
 

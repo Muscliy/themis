@@ -49,6 +49,12 @@ async def list_jobs(
     return ok(data=await training_service.list_jobs(db, scenario))
 
 
+@router.get("/jobs/{job_id}/progress", response_model=ApiResponse)
+async def job_progress(job_id: int) -> ApiResponse:
+    """训练任务实时进度（逐 epoch 曲线，前端轮询绘制）。"""
+    return ok(data=training_service.get_job_progress(job_id))
+
+
 @router.get("/versions", response_model=ApiResponse)
 async def list_versions(
     scenario: str | None = None, db: AsyncSession = Depends(get_db)

@@ -115,6 +115,23 @@ async def create_job(
     # 数据集已按炉前 / 炉后拆分，场景直接使用
     training_mode = "incremental" if ds["kind"] == "yesterday" else "basic"
 
+    # 预分配版本号（按场景累加，并把正在训练的占位计入），供前端训练中立即展示
+    async with _version_lock:
+        base = await _next_version_no(db, ds["scenario"])
+        running = (
+            await db.scalar(
+                select(func.count())
+                .select_from(TrainingJob)
+                .where(
+                    TrainingJob.scenario == ds["scenario"],
+                    TrainingJob.status == "running",
+                )
+            )
+            or 0
+        )
+        version_label = f"v{base + running}"
+    merged_params["_version"] = version_label
+
     client = get_training_client()
     task = await client.submit(ds["scenario"], ds["sample_count"], merged_params)
 
@@ -161,12 +178,14 @@ async def _collect_results(job_id: int, task_id: int) -> None:
         metrics = result.get("metrics", {})
         history = result.get("history", {})
 
-        # 版本号按场景递增，加锁避免并发训练撞号
+        # 版本号使用创建任务时预分配的值（按场景递增），加锁避免并发训练撞号
         async with _version_lock:
-            next_no = await _next_version_no(db, job.scenario)
+            version_label = (job.params or {}).get("_version") or (
+                f"v{await _next_version_no(db, job.scenario)}"
+            )
             version = ModelVersion(
                 scenario=job.scenario,
-                version=f"v{next_no}",
+                version=version_label,
                 name=result.get("model_name", ""),
                 metrics=metrics,
                 history=history,

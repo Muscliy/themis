@@ -41,8 +41,14 @@ const versionColor = (version: string): string => {
   return COLORS[Number.isFinite(n) && n > 0 ? (n - 1) % COLORS.length : 0]
 }
 
-// 勾选状态本地缓存（按场景分开）
+// 勾选状态 / 当前 tab 本地缓存
 const CHECK_KEY = 'themis.training.checked'
+const TAB_KEY = 'themis.training.tab'
+
+type ScenarioTab = 'pre_reflow' | 'post_reflow'
+
+const readTab = (): ScenarioTab =>
+  localStorage.getItem(TAB_KEY) === 'post_reflow' ? 'post_reflow' : 'pre_reflow'
 
 const readCheckedMap = (): Record<string, number[]> => {
   try {
@@ -78,6 +84,7 @@ function multiLineOption(
     },
     yAxis: { type: 'value', scale: true, axisLabel: { fontSize: 10 } },
     series: histories.map((h) => ({
+      id: String(h.id),
       name: `${h.version}·${scenarioLabel(h.scenario)}`,
       type: 'line',
       data: (h.history.epochs ?? []).map((e) => Number(e[key])),
@@ -164,7 +171,7 @@ export default function Training() {
   const [jobs, setJobs] = useState<TrainingJobItem[]>([])
   const [versions, setVersions] = useState<ModelVersionItem[]>([])
   const [stats, setStats] = useState<TrainingStats | null>(null)
-  const [activeTab, setActiveTab] = useState<'pre_reflow' | 'post_reflow'>('pre_reflow')
+  const [activeTab, setActiveTab] = useState<ScenarioTab>(readTab)
   const [checkedMap, setCheckedMap] = useState<Record<string, number[]>>(readCheckedMap)
   const checkedIds = checkedMap[activeTab] ?? []
   const [histories, setHistories] = useState<TrainingHistory[]>([])
@@ -294,8 +301,8 @@ export default function Training() {
           // 训练完成：切到该版本所属场景的 tab 并勾选（颜色沿用预分配版本号）
           const createdVer = items.find((v) => v.version === assignedVersion)
           if (createdVer) {
-            const sc = createdVer.scenario as 'pre_reflow' | 'post_reflow'
-            setActiveTab(sc)
+            const sc = createdVer.scenario as ScenarioTab
+            switchTab(sc)
             setCheckedMap((prevMap) => {
               const cur = prevMap[sc] ?? []
               const next = cur.includes(createdVer.id) ? cur : [...cur, createdVer.id]
@@ -367,8 +374,13 @@ export default function Training() {
     [versions, activeTab],
   )
 
-  const switchTab = (tab: 'pre_reflow' | 'post_reflow') => {
+  const switchTab = (tab: ScenarioTab) => {
     setActiveTab(tab)
+    try {
+      localStorage.setItem(TAB_KEY, tab)
+    } catch {
+      /* ignore */
+    }
   }
 
   const displayHistories = useMemo<TrainingHistory[]>(() => {

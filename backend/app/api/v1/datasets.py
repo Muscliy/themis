@@ -32,8 +32,8 @@ async def upload_dataset(
     payload: DatasetUpload, db: AsyncSession = Depends(get_db)
 ) -> ApiResponse:
     """手动上传数据集（mock：记录元数据）。"""
-    if payload.scenario not in SCENARIOS and payload.scenario != "mixed":
-        raise HTTPException(status_code=400, detail="未知场景")
+    if payload.scenario not in SCENARIOS:
+        raise HTTPException(status_code=400, detail="未知场景（仅支持炉前 / 炉后）")
     dataset = await dataset_service.create_dataset(
         db, payload.name, payload.scenario, payload.sample_count, payload.description
     )

@@ -1,4 +1,8 @@
-"""数据集服务：训练数据集列表 / 解析 / 上传。"""
+"""数据集服务：训练数据集列表 / 解析 / 上传。
+
+「昨日 AOI 产出」按场景拆分为炉前 / 炉后两个虚拟数据集（不落库），
+避免出现 mixed 场景，模型版本也始终归属炉前 / 炉后之一。
+"""
 
 from __future__ import annotations
 
@@ -9,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Dataset, InspectionRecord
 
-# 虚拟数据集 ID（昨日 AOI 产出）
-YESTERDAY_ID = 0
+# 虚拟数据集 ID：昨日 AOI 产出（炉前 / 炉后），与真实数据集（正数 id）不冲突
+YESTERDAY_PRE_ID = 0
+YESTERDAY_POST_ID = -1
 
 
 def _to_dict(d: Dataset) -> dict:
@@ -25,7 +30,7 @@ def _to_dict(d: Dataset) -> dict:
     }
 
 
-async def _yesterday_count(db: AsyncSession) -> int:
+async def _yesterday_count(db: AsyncSession, scenario: str) -> int:
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
     return (
         await db.scalar(
@@ -34,6 +39,7 @@ async def _yesterday_count(db: AsyncSession) -> int:
             .where(
                 InspectionRecord.detected_at.like(f"{yesterday}%"),
                 InspectionRecord.review_status == "reviewed",
+                InspectionRecord.scenario == scenario,
             )
         )
         or 0
@@ -41,19 +47,29 @@ async def _yesterday_count(db: AsyncSession) -> int:
 
 
 async def list_datasets(db: AsyncSession) -> dict:
-    """数据集列表：昨日 AOI 产出（虚拟）+ 训练集快照 + 上传的数据集。"""
+    """数据集列表：昨日 AOI（炉前 / 炉后，虚拟）+ 训练集快照 + 上传。"""
     yesterday = (datetime.now() - timedelta(days=1)).date().isoformat()
-    y_count = await _yesterday_count(db)
+    pre_count = await _yesterday_count(db, "pre_reflow")
+    post_count = await _yesterday_count(db, "post_reflow")
     items = [
         {
-            "id": YESTERDAY_ID,
-            "name": "昨日 AOI 产出",
+            "id": YESTERDAY_PRE_ID,
+            "name": "昨日 AOI 产出（炉前）",
             "kind": "yesterday",
-            "scenario": "mixed",
-            "sample_count": y_count,
-            "description": f"{yesterday} 已复判的 AOI 数据（可用于增量训练）",
+            "scenario": "pre_reflow",
+            "sample_count": pre_count,
+            "description": f"{yesterday} 炉前已复判的 AOI 数据（可用于增量训练）",
             "created_at": "",
-        }
+        },
+        {
+            "id": YESTERDAY_POST_ID,
+            "name": "昨日 AOI 产出（炉后）",
+            "kind": "yesterday",
+            "scenario": "post_reflow",
+            "sample_count": post_count,
+            "description": f"{yesterday} 炉后已复判的 AOI 数据（可用于增量训练）",
+            "created_at": "",
+        },
     ]
     saved = (await db.scalars(select(Dataset).order_by(Dataset.id.desc()))).all()
     items.extend(_to_dict(d) for d in saved)
@@ -62,12 +78,20 @@ async def list_datasets(db: AsyncSession) -> dict:
 
 async def resolve_dataset(db: AsyncSession, dataset_id: int) -> dict:
     """解析数据集：返回 scenario / sample_count / name / kind。"""
-    if dataset_id == YESTERDAY_ID:
-        count = await _yesterday_count(db)
+    if dataset_id == YESTERDAY_PRE_ID:
+        count = await _yesterday_count(db, "pre_reflow")
         return {
-            "scenario": "mixed",
+            "scenario": "pre_reflow",
             "sample_count": max(20, count),
-            "name": "昨日 AOI 产出",
+            "name": "昨日 AOI 产出（炉前）",
+            "kind": "yesterday",
+        }
+    if dataset_id == YESTERDAY_POST_ID:
+        count = await _yesterday_count(db, "post_reflow")
+        return {
+            "scenario": "post_reflow",
+            "sample_count": max(20, count),
+            "name": "昨日 AOI 产出（炉后）",
             "kind": "yesterday",
         }
     ds = await db.get(Dataset, dataset_id)

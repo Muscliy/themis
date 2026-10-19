@@ -92,18 +92,24 @@ def _version_to_dict(v: ModelVersion, include_history: bool = False) -> dict:
     return data
 
 
+async def _next_version_no(db: AsyncSession) -> int:
+    """全局版本号：取现有最大 vN 的 N+1（不分场景，保证唯一递增）。"""
+    versions = (await db.scalars(select(ModelVersion.version))).all()
+    nums = [int(v[1:]) for v in versions if v.startswith("v") and v[1:].isdigit()]
+    return max(nums, default=0) + 1
+
+
 async def create_job(
     db: AsyncSession, dataset_id: int, params: dict | None = None
 ) -> dict:
     """基于数据集 + 训练参数创建训练任务。"""
     ds = await dataset_service.resolve_dataset(db, dataset_id)
     merged_params = {**DEFAULT_PARAMS, **(params or {})}
-    # mock 训练机的场景：mixed 用炉前代表
-    train_scenario = ds["scenario"] if ds["scenario"] in ("pre_reflow", "post_reflow") else "pre_reflow"
+    # 数据集已按炉前 / 炉后拆分，场景直接使用
     training_mode = "incremental" if ds["kind"] == "yesterday" else "basic"
 
     client = get_training_client()
-    task = await client.submit(train_scenario, ds["sample_count"], merged_params)
+    task = await client.submit(ds["scenario"], ds["sample_count"], merged_params)
 
     job = TrainingJob(
         dataset_id=dataset_id,
@@ -148,17 +154,10 @@ async def _collect_results(job_id: int, task_id: int) -> None:
         metrics = result.get("metrics", {})
         history = result.get("history", {})
 
-        version_no = (
-            await db.scalar(
-                select(func.count())
-                .select_from(ModelVersion)
-                .where(ModelVersion.scenario == job.scenario)
-            )
-            or 0
-        )
+        next_no = await _next_version_no(db)
         version = ModelVersion(
             scenario=job.scenario,
-            version=f"v{version_no + 1}",
+            version=f"v{next_no}",
             name=result.get("model_name", ""),
             metrics=metrics,
             history=history,

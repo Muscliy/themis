@@ -214,7 +214,7 @@ export default function Training() {
   const [deployTarget, setDeployTarget] = useState<ModelVersionItem | null>(null)
   const [deployNode, setDeployNode] = useState('inference-1')
   const [confirmAction, setConfirmAction] = useState<{
-    type: 'publish' | 'rollback'
+    type: 'publish' | 'rollback' | 'delete'
     version: ModelVersionItem
   } | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -289,7 +289,14 @@ export default function Training() {
       setHistories([])
       return
     }
-    api.versionsHistory(checkedIds).then((r) => setHistories(r.data?.items ?? []))
+    // 防止切换 tab 时旧请求晚返回、覆盖当前场景的数据
+    let cancelled = false
+    api.versionsHistory(checkedIds).then((r) => {
+      if (!cancelled) setHistories(r.data?.items ?? [])
+    })
+    return () => {
+      cancelled = true
+    }
   }, [checkedIds])
 
   const pollRef = useRef<number | null>(null)
@@ -365,8 +372,28 @@ export default function Training() {
     const { type, version } = confirmAction
     if (type === 'publish') {
       await api.publishVersion(version.id)
-    } else {
+    } else if (type === 'rollback') {
       await api.rollbackVersion(version.id)
+    } else {
+      await api.deleteVersion(version.id)
+      // 从所有场景的勾选中移除已删除的版本，避免图表请求已删除版本
+      setCheckedMap((prevMap) => {
+        const map: Record<string, number[]> = {}
+        let changed = false
+        for (const [k, ids] of Object.entries(prevMap)) {
+          const filtered = ids.filter((id) => id !== version.id)
+          if (filtered.length !== ids.length) changed = true
+          map[k] = filtered
+        }
+        if (changed) {
+          try {
+            localStorage.setItem(CHECK_KEY, JSON.stringify(map))
+          } catch {
+            /* ignore */
+          }
+        }
+        return changed ? map : prevMap
+      })
     }
     setConfirmAction(null)
     loadVersions()
@@ -450,8 +477,9 @@ export default function Training() {
         },
       ]
     }
-    return histories
-  }, [training, liveChecked, liveProgress, histories, selectedDataset, liveVersion])
+    // 只显示当前 tab 场景的曲线，避免切换类型后残留上一类版本
+    return histories.filter((h) => h.scenario === activeTab)
+  }, [training, liveChecked, liveProgress, histories, selectedDataset, liveVersion, activeTab])
 
   const chartOptions = useMemo(() => {
     if (!displayHistories.length) return null
@@ -807,6 +835,13 @@ export default function Training() {
                 >
                   下发测试
                 </button>
+                <button
+                  className="btn btn--sm btn--danger-ghost"
+                  title="删除版本"
+                  onClick={() => setConfirmAction({ type: 'delete', version: v })}
+                >
+                  删除
+                </button>
               </div>
             </div>
           ))}
@@ -850,25 +885,73 @@ export default function Training() {
 
       {confirmAction && (
         <div className="modal-mask" onClick={() => setConfirmAction(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className={`modal ${confirmAction.type === 'delete' ? 'modal--danger' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="modal__title">
-              {confirmAction.type === 'publish' ? '发布模型' : '回滚模型'}
-            </h3>
-            <p className="muted" style={{ marginBottom: 16 }}>
-              确定要将{' '}
-              <strong>
-                {confirmAction.version.version}（{scenarioLabel(confirmAction.version.scenario)}）
-              </strong>{' '}
               {confirmAction.type === 'publish'
-                ? '发布到全部推理机吗？'
-                : '回滚为正式线上并下发全部推理机吗？当前正式线上版本将被归档。'}
-            </p>
+                ? '发布模型'
+                : confirmAction.type === 'rollback'
+                  ? '回滚模型'
+                  : '删除模型版本'}
+            </h3>
+            {confirmAction.type === 'delete' ? (
+              <div className="danger-notice">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="danger-notice__icon"
+                >
+                  <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                <div>
+                  <p style={{ margin: '0 0 6px' }}>
+                    确定要删除{' '}
+                    <strong>
+                      {confirmAction.version.version}（
+                      {scenarioLabel(confirmAction.version.scenario)}）
+                    </strong>{' '}
+                    吗？此操作不可恢复。
+                  </p>
+                  {confirmAction.version.is_active && (
+                    <p className="danger-notice__sub" style={{ margin: 0 }}>
+                      该版本为当前正式线上版本，删除后
+                      {scenarioLabel(confirmAction.version.scenario)}将没有激活模型。
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="muted" style={{ marginBottom: 16 }}>
+                确定要将{' '}
+                <strong>
+                  {confirmAction.version.version}（{scenarioLabel(confirmAction.version.scenario)}）
+                </strong>{' '}
+                {confirmAction.type === 'publish'
+                  ? '发布到全部推理机吗？'
+                  : '回滚为正式线上并下发全部推理机吗？当前正式线上版本将被归档。'}
+              </p>
+            )}
             <div className="modal__actions">
               <button className="btn" onClick={() => setConfirmAction(null)}>
                 取消
               </button>
-              <button className="btn btn--primary" onClick={runConfirmAction}>
-                确认{confirmAction.type === 'publish' ? '发布' : '回滚'}
+              <button
+                className={`btn ${confirmAction.type === 'delete' ? 'btn--danger' : 'btn--primary'}`}
+                onClick={runConfirmAction}
+              >
+                {confirmAction.type === 'delete'
+                  ? '确认删除'
+                  : `确认${confirmAction.type === 'publish' ? '发布' : '回滚'}`}
               </button>
             </div>
           </div>

@@ -374,6 +374,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ node }),
     }),
+
+  deleteVersion: (id: number) => request<{ id: number }>(`/training/versions/${id}`, { method: 'DELETE' }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

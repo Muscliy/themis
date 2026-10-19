@@ -110,3 +110,13 @@ async def deploy_test(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(data=version, message=f"已下发测试到 {payload.node}")
+
+
+@router.delete("/versions/{version_id}", response_model=ApiResponse)
+async def delete_version(version_id: int, db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    """删除模型版本。"""
+    try:
+        data = await training_service.delete_version(db, version_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="模型版本已删除")

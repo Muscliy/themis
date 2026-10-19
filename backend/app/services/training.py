@@ -300,6 +300,23 @@ async def deploy_test(db: AsyncSession, version_id: int, node: str) -> dict:
     return _version_to_dict(version)
 
 
+async def delete_version(db: AsyncSession, version_id: int) -> dict:
+    """删除模型版本。若删除的是正式线上版本，线上将不再有该场景的激活模型。"""
+    version = await db.get(ModelVersion, version_id)
+    if version is None:
+        raise ValueError("模型版本不存在")
+
+    payload = {
+        "id": version.id,
+        "version": version.version,
+        "scenario": version.scenario,
+        "was_active": bool(version.is_active),
+    }
+    await db.delete(version)
+    await db.commit()
+    return payload
+
+
 async def training_stats(db: AsyncSession) -> dict:
     """训练概览统计。"""
     jobs = (await db.scalars(select(TrainingJob))).all()

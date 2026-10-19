@@ -1429,3 +1429,52 @@ a {
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+/* ---------- 危险操作 ---------- */
+.modal--danger {
+  border-top: 3px solid var(--danger);
+}
+
+.danger-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #fdf3f3;
+  border: 1px solid #f0d9d9;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 16px;
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.danger-notice__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.danger-notice__sub {
+  color: var(--danger);
+  opacity: 0.8;
+  font-size: 12px;
+}
+
+.btn--danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.btn--danger:hover {
+  filter: brightness(1.12);
+}
+
+.btn--danger-ghost {
+  color: var(--danger);
+}
+
+.btn--danger-ghost:hover {
+  background: #fdf3f3;
+  border-color: #f0d9d9;
+}

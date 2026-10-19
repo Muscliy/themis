@@ -380,7 +380,7 @@ export default function Training() {
               <div className="dataset-card__meta">
                 <span className="tag neutral">{kindLabel(d.kind)}</span>
                 <span className="muted">
-                  {d.scenario === 'mixed' ? '混合' : scenarioLabel(d.scenario)} · {d.sample_count} 样本
+                  {scenarioLabel(d.scenario)} · {d.sample_count} 样本
                 </span>
               </div>
             </div>
@@ -713,7 +713,6 @@ export default function Training() {
               >
                 <option value="pre_reflow">炉前</option>
                 <option value="post_reflow">炉后</option>
-                <option value="mixed">混合</option>
               </select>
             </label>
             <label className="param-item" style={{ display: 'block', marginBottom: 16 }}>

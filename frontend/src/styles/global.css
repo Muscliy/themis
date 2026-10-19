@@ -1415,3 +1415,17 @@ a {
 .text-btn:hover {
   text-decoration: underline;
 }
+
+/* ---------- 分页器 ---------- */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+
+.pager__info {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

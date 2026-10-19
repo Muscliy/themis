@@ -62,6 +62,35 @@ const readCheckedMap = (): Record<string, number[]> => {
 const kindLabel = (k: string): string =>
   ({ yesterday: '昨日 AOI', snapshot: '训练集', upload: '上传' })[k] ?? k
 
+// 列表分页：每页 20 条
+const PAGE_SIZE = 20
+
+function Pager({
+  page,
+  total,
+  onChange,
+}: {
+  page: number
+  total: number
+  onChange: (p: number) => void
+}) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  if (pages <= 1) return null
+  return (
+    <div className="pager">
+      <button className="btn btn--sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+        上一页
+      </button>
+      <span className="pager__info">
+        第 {page} / {pages} 页 · 共 {total} 条
+      </span>
+      <button className="btn btn--sm" disabled={page >= pages} onClick={() => onChange(page + 1)}>
+        下一页
+      </button>
+    </div>
+  )
+}
+
 function multiLineOption(
   title: string,
   histories: TrainingHistory[],
@@ -171,6 +200,8 @@ export default function Training() {
   const [jobs, setJobs] = useState<TrainingJobItem[]>([])
   const [versions, setVersions] = useState<ModelVersionItem[]>([])
   const [stats, setStats] = useState<TrainingStats | null>(null)
+  const [jobPage, setJobPage] = useState(1)
+  const [versionPage, setVersionPage] = useState(1)
   const [activeTab, setActiveTab] = useState<ScenarioTab>(readTab)
   const [checkedMap, setCheckedMap] = useState<Record<string, number[]>>(readCheckedMap)
   const checkedIds = checkedMap[activeTab] ?? []
@@ -374,8 +405,30 @@ export default function Training() {
     [versions, activeTab],
   )
 
+  // 分页切片（每页 20 条）
+  const pagedJobs = useMemo(
+    () => jobs.slice((jobPage - 1) * PAGE_SIZE, jobPage * PAGE_SIZE),
+    [jobs, jobPage],
+  )
+  const pagedVersions = useMemo(
+    () => filteredVersions.slice((versionPage - 1) * PAGE_SIZE, versionPage * PAGE_SIZE),
+    [filteredVersions, versionPage],
+  )
+
+  // 数据变少（如筛选/tab 切换）时修正页码，避免停留在空白页
+  useEffect(() => {
+    const pages = Math.max(1, Math.ceil(jobs.length / PAGE_SIZE))
+    if (jobPage > pages) setJobPage(pages)
+  }, [jobs.length, jobPage])
+
+  useEffect(() => {
+    const pages = Math.max(1, Math.ceil(filteredVersions.length / PAGE_SIZE))
+    if (versionPage > pages) setVersionPage(pages)
+  }, [filteredVersions.length, versionPage])
+
   const switchTab = (tab: ScenarioTab) => {
     setActiveTab(tab)
+    setVersionPage(1)
     try {
       localStorage.setItem(TAB_KEY, tab)
     } catch {
@@ -651,7 +704,7 @@ export default function Training() {
               </tr>
             </thead>
             <tbody>
-              {jobs.map((j) => (
+              {pagedJobs.map((j) => (
                 <tr key={j.id} style={{ cursor: 'default' }}>
                   <td>#{j.id}</td>
                   <td>{j.dataset_name}</td>
@@ -681,6 +734,7 @@ export default function Training() {
             </tbody>
           </table>
         </div>
+        <Pager page={jobPage} total={jobs.length} onChange={setJobPage} />
       </div>
 
       <div className="panel">
@@ -704,7 +758,7 @@ export default function Training() {
           </div>
         </div>
         <div className="model-list">
-          {filteredVersions.map((v) => (
+          {pagedVersions.map((v) => (
             <div key={v.id} className={`model-row ${v.is_active ? 'active' : ''}`}>
               <div className="model-row__main">
                 <div className="model-row__title">
@@ -758,6 +812,7 @@ export default function Training() {
           ))}
           {!versions.length && <div className="empty-hint">暂无模型版本</div>}
         </div>
+        <Pager page={versionPage} total={filteredVersions.length} onChange={setVersionPage} />
       </div>
 
       {deployTarget && (

@@ -32,6 +32,9 @@ _background_tasks: set[asyncio.Task] = set()
 # 训练任务 id → mock 训练机 task id（用于查询实时训练进度）
 _job_task_map: dict[int, int] = {}
 
+# 版本号分配锁（同一场景并发训练时避免撞号）
+_version_lock = asyncio.Lock()
+
 
 def get_job_progress(job_id: int) -> dict:
     """查询训练任务的实时进度（mock 训练机逐 epoch 推进）。"""
@@ -92,9 +95,13 @@ def _version_to_dict(v: ModelVersion, include_history: bool = False) -> dict:
     return data
 
 
-async def _next_version_no(db: AsyncSession) -> int:
-    """全局版本号：取现有最大 vN 的 N+1（不分场景，保证唯一递增）。"""
-    versions = (await db.scalars(select(ModelVersion.version))).all()
+async def _next_version_no(db: AsyncSession, scenario: str) -> int:
+    """版本号按场景（炉前 / 炉后）分别累加：取该场景最大 vN + 1。"""
+    versions = (
+        await db.scalars(
+            select(ModelVersion.version).where(ModelVersion.scenario == scenario)
+        )
+    ).all()
     nums = [int(v[1:]) for v in versions if v.startswith("v") and v[1:].isdigit()]
     return max(nums, default=0) + 1
 
@@ -154,26 +161,28 @@ async def _collect_results(job_id: int, task_id: int) -> None:
         metrics = result.get("metrics", {})
         history = result.get("history", {})
 
-        next_no = await _next_version_no(db)
-        version = ModelVersion(
-            scenario=job.scenario,
-            version=f"v{next_no}",
-            name=result.get("model_name", ""),
-            metrics=metrics,
-            history=history,
-            status="candidate",
-            training_mode=job.training_mode,
-            params=job.params or {},
-            source_job_id=job.id,
-        )
-        db.add(version)
-        await db.flush()
+        # 版本号按场景递增，加锁避免并发训练撞号
+        async with _version_lock:
+            next_no = await _next_version_no(db, job.scenario)
+            version = ModelVersion(
+                scenario=job.scenario,
+                version=f"v{next_no}",
+                name=result.get("model_name", ""),
+                metrics=metrics,
+                history=history,
+                status="candidate",
+                training_mode=job.training_mode,
+                params=job.params or {},
+                source_job_id=job.id,
+            )
+            db.add(version)
+            await db.flush()
 
-        job.status = "done"
-        job.metrics = metrics
-        job.model_version_id = version.id
-        job.finished_at = datetime.now()
-        await db.commit()
+            job.status = "done"
+            job.metrics = metrics
+            job.model_version_id = version.id
+            job.finished_at = datetime.now()
+            await db.commit()
 
 
 async def list_jobs(db: AsyncSession, scenario: str | None = None) -> dict:

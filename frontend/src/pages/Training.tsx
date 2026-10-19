@@ -155,6 +155,8 @@ export default function Training() {
   const [histories, setHistories] = useState<TrainingHistory[]>([])
   const [training, setTraining] = useState(false)
   const [liveProgress, setLiveProgress] = useState<TrainingProgress | null>(null)
+  const [liveVersion, setLiveVersion] = useState('')
+  const [liveChecked, setLiveChecked] = useState(true)
   const [notice, setNotice] = useState('')
   const [deployTarget, setDeployTarget] = useState<ModelVersionItem | null>(null)
   const [deployNode, setDeployNode] = useState('inference-1')
@@ -232,6 +234,9 @@ export default function Training() {
         setTraining(false)
         return
       }
+      // 立即把预分配版本号显示到左侧列表（训练中）
+      setLiveVersion(String((job.params as Record<string, unknown>)?._version ?? ''))
+      setLiveChecked(true)
 
       if (pollRef.current) window.clearInterval(pollRef.current)
       pollRef.current = window.setInterval(async () => {
@@ -250,6 +255,7 @@ export default function Training() {
           loadStats()
           loadJobs()
           setLiveProgress(null)
+          setLiveVersion('')
           setTraining(false)
           setNotice('')
         }
@@ -315,11 +321,11 @@ export default function Training() {
   }
 
   const displayHistories = useMemo<TrainingHistory[]>(() => {
-    if (training && liveProgress?.epochs?.length) {
+    if (training && liveChecked && liveProgress?.epochs?.length) {
       return [
         {
           id: LIVE_ID,
-          version: '训练中',
+          version: liveVersion || '训练中',
           scenario: selectedDataset?.scenario ?? 'pre_reflow',
           name: '',
           metrics: {},
@@ -329,7 +335,7 @@ export default function Training() {
       ]
     }
     return histories
-  }, [training, liveProgress, histories, selectedDataset])
+  }, [training, liveChecked, liveProgress, histories, selectedDataset, liveVersion])
 
   const chartOptions = useMemo(() => {
     if (!displayHistories.length) return null
@@ -494,13 +500,18 @@ export default function Training() {
             </div>
             <div className="tb-versions__list">
               {training && (
-                <div className="tb-version-item live">
+                <label className="tb-version-item live">
+                  <input
+                    type="checkbox"
+                    checked={liveChecked}
+                    onChange={() => setLiveChecked((v) => !v)}
+                  />
                   <span className="tb-dot" style={{ background: versionColor(LIVE_ID) }} />
-                  <span className="tb-version-item__name">训练中…</span>
+                  <span className="tb-version-item__name">{liveVersion || '训练中…'}</span>
                   <span className="muted tb-version-item__scenario">
                     {liveProgress ? `${liveProgress.epoch}/${liveProgress.total}` : '提交中'}
                   </span>
-                </div>
+                </label>
               )}
               {filteredVersions.map((v) => (
                 <label key={v.id} className="tb-version-item">

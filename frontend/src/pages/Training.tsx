@@ -150,6 +150,7 @@ export default function Training() {
   const [jobs, setJobs] = useState<TrainingJobItem[]>([])
   const [versions, setVersions] = useState<ModelVersionItem[]>([])
   const [stats, setStats] = useState<TrainingStats | null>(null)
+  const [activeTab, setActiveTab] = useState<'pre_reflow' | 'post_reflow'>('pre_reflow')
   const [checkedIds, setCheckedIds] = useState<number[]>([])
   const [histories, setHistories] = useState<TrainingHistory[]>([])
   const [training, setTraining] = useState(false)
@@ -301,6 +302,17 @@ export default function Training() {
   }
 
   const selectedDataset = datasets.find((d) => d.id === selectedDatasetId)
+
+  // 按场景（炉前 / 炉后）分组展示，两类型版本号各自累加
+  const filteredVersions = useMemo(
+    () => versions.filter((v) => v.scenario === activeTab),
+    [versions, activeTab],
+  )
+
+  const switchTab = (tab: 'pre_reflow' | 'post_reflow') => {
+    setActiveTab(tab)
+    setCheckedIds([])
+  }
 
   const displayHistories = useMemo<TrainingHistory[]>(() => {
     if (training && liveProgress?.epochs?.length) {
@@ -466,6 +478,20 @@ export default function Training() {
                 </span>
               )}
             </div>
+            <div className="tab-bar tab-bar--sm">
+              <button
+                className={`tab ${activeTab === 'pre_reflow' ? 'active' : ''}`}
+                onClick={() => switchTab('pre_reflow')}
+              >
+                炉前
+              </button>
+              <button
+                className={`tab ${activeTab === 'post_reflow' ? 'active' : ''}`}
+                onClick={() => switchTab('post_reflow')}
+              >
+                炉后
+              </button>
+            </div>
             <div className="tb-versions__list">
               {training && (
                 <div className="tb-version-item live">
@@ -476,7 +502,7 @@ export default function Training() {
                   </span>
                 </div>
               )}
-              {versions.map((v) => (
+              {filteredVersions.map((v) => (
                 <label key={v.id} className="tb-version-item">
                   <input
                     type="checkbox"
@@ -485,7 +511,6 @@ export default function Training() {
                   />
                   <span className="tb-dot" style={{ background: versionColor(v.id) }} />
                   <span className="tb-version-item__name">{v.version}</span>
-                  <span className="muted tb-version-item__scenario">{scenarioLabel(v.scenario)}</span>
                   {v.is_active && <span className="tag active-tag">线上</span>}
                 </label>
               ))}
@@ -575,9 +600,27 @@ export default function Training() {
       </div>
 
       <div className="panel">
-        <h3 className="panel__title">4. 模型管理</h3>
+        <div className="panel-head">
+          <h3 className="panel__title" style={{ margin: 0 }}>
+            4. 模型管理
+          </h3>
+          <div className="tab-bar tab-bar--sm">
+            <button
+              className={`tab ${activeTab === 'pre_reflow' ? 'active' : ''}`}
+              onClick={() => switchTab('pre_reflow')}
+            >
+              炉前
+            </button>
+            <button
+              className={`tab ${activeTab === 'post_reflow' ? 'active' : ''}`}
+              onClick={() => switchTab('post_reflow')}
+            >
+              炉后
+            </button>
+          </div>
+        </div>
         <div className="model-list">
-          {versions.map((v) => (
+          {filteredVersions.map((v) => (
             <div key={v.id} className={`model-row ${v.is_active ? 'active' : ''}`}>
               <div className="model-row__main">
                 <div className="model-row__title">

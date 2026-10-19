@@ -1387,3 +1387,31 @@ a {
 .tab-bar--sm {
   margin-bottom: 10px;
 }
+
+/* ---------- 版本列表工具条 ---------- */
+.tb-versions__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.tb-select-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.text-btn {
+  border: none;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.text-btn:hover {
+  text-decoration: underline;
+}

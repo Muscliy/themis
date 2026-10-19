@@ -35,9 +35,23 @@ const COLORS = [
   '#f4511e',
   '#3949ab',
 ]
-// 版本固定配色：同一版本在左侧色点与右侧曲线保持同一颜色（TensorBoard 式）
-const versionColor = (id: number): string => COLORS[Math.abs(id) % COLORS.length]
-const LIVE_ID = 0
+// 版本固定配色：按版本号（v1/v2…）取色，训练中的占位与训练完成后颜色保持一致
+const versionColor = (version: string): string => {
+  const n = parseInt(String(version).replace(/^v/i, ''), 10)
+  return COLORS[Number.isFinite(n) && n > 0 ? (n - 1) % COLORS.length : 0]
+}
+
+// 勾选状态本地缓存（按场景分开）
+const CHECK_KEY = 'themis.training.checked'
+
+const readCheckedMap = (): Record<string, number[]> => {
+  try {
+    const raw = localStorage.getItem(CHECK_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, number[]>) : {}
+  } catch {
+    return {}
+  }
+}
 
 const kindLabel = (k: string): string =>
   ({ yesterday: '昨日 AOI', snapshot: '训练集', upload: '上传' })[k] ?? k
@@ -71,7 +85,7 @@ function multiLineOption(
       step: step ? 'end' : undefined,
       showSymbol: false,
       lineStyle: { width: 1.5 },
-      itemStyle: { color: versionColor(h.id) },
+      itemStyle: { color: versionColor(h.version) },
     })),
   }
 }
@@ -151,7 +165,8 @@ export default function Training() {
   const [versions, setVersions] = useState<ModelVersionItem[]>([])
   const [stats, setStats] = useState<TrainingStats | null>(null)
   const [activeTab, setActiveTab] = useState<'pre_reflow' | 'post_reflow'>('pre_reflow')
-  const [checkedIds, setCheckedIds] = useState<number[]>([])
+  const [checkedMap, setCheckedMap] = useState<Record<string, number[]>>(readCheckedMap)
+  const checkedIds = checkedMap[activeTab] ?? []
   const [histories, setHistories] = useState<TrainingHistory[]>([])
   const [training, setTraining] = useState(false)
   const [liveProgress, setLiveProgress] = useState<TrainingProgress | null>(null)
@@ -171,6 +186,30 @@ export default function Training() {
     sample_count: 100,
     description: '',
   })
+
+  // 更新当前 tab 的勾选，并写入 localStorage（刷新后保留）
+  const updateChecked = (updater: number[] | ((prev: number[]) => number[])) => {
+    setCheckedMap((prevMap) => {
+      const cur = prevMap[activeTab] ?? []
+      const next = typeof updater === 'function' ? updater(cur) : updater
+      const map = { ...prevMap, [activeTab]: next }
+      try {
+        localStorage.setItem(CHECK_KEY, JSON.stringify(map))
+      } catch {
+        /* ignore */
+      }
+      return map
+    })
+  }
+
+  const toggleChecked = (id: number) => {
+    updateChecked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const selectAll = () =>
+    updateChecked(versions.filter((v) => v.scenario === activeTab).map((v) => v.id))
+
+  const clearAll = () => updateChecked([])
 
   const loadDatasets = useCallback(() => {
     api.datasets().then((r) => {
@@ -202,9 +241,10 @@ export default function Training() {
 
   useEffect(() => {
     if (!versions.length || checkedIds.length) return
-    const latest = versions.find((v) => v.has_history)
-    if (latest) setCheckedIds([latest.id])
-  }, [versions, checkedIds])
+    const latest = versions.find((v) => v.has_history && v.scenario === activeTab)
+    if (latest) updateChecked((prev) => (prev.includes(latest.id) ? prev : [...prev, latest.id]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versions, checkedIds, activeTab])
 
   useEffect(() => {
     if (!checkedIds.length) {
@@ -235,7 +275,8 @@ export default function Training() {
         return
       }
       // 立即把预分配版本号显示到左侧列表（训练中）
-      setLiveVersion(String((job.params as Record<string, unknown>)?._version ?? ''))
+      const assignedVersion = String((job.params as Record<string, unknown>)?._version ?? '')
+      setLiveVersion(assignedVersion)
       setLiveChecked(true)
 
       if (pollRef.current) window.clearInterval(pollRef.current)
@@ -250,8 +291,23 @@ export default function Training() {
           const vr = await api.modelVersions()
           const items = vr.data?.items ?? []
           setVersions(items)
-          const latest = items.find((v) => v.has_history)
-          if (latest) setCheckedIds([latest.id])
+          // 训练完成：切到该版本所属场景的 tab 并勾选（颜色沿用预分配版本号）
+          const createdVer = items.find((v) => v.version === assignedVersion)
+          if (createdVer) {
+            const sc = createdVer.scenario as 'pre_reflow' | 'post_reflow'
+            setActiveTab(sc)
+            setCheckedMap((prevMap) => {
+              const cur = prevMap[sc] ?? []
+              const next = cur.includes(createdVer.id) ? cur : [...cur, createdVer.id]
+              const map = { ...prevMap, [sc]: next }
+              try {
+                localStorage.setItem(CHECK_KEY, JSON.stringify(map))
+              } catch {
+                /* ignore */
+              }
+              return map
+            })
+          }
           loadStats()
           loadJobs()
           setLiveProgress(null)
@@ -303,10 +359,6 @@ export default function Training() {
     loadDatasets()
   }, [uploadForm, loadDatasets])
 
-  const toggleChecked = (id: number) => {
-    setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  }
-
   const selectedDataset = datasets.find((d) => d.id === selectedDatasetId)
 
   // 按场景（炉前 / 炉后）分组展示，两类型版本号各自累加
@@ -317,14 +369,13 @@ export default function Training() {
 
   const switchTab = (tab: 'pre_reflow' | 'post_reflow') => {
     setActiveTab(tab)
-    setCheckedIds([])
   }
 
   const displayHistories = useMemo<TrainingHistory[]>(() => {
     if (training && liveChecked && liveProgress?.epochs?.length) {
       return [
         {
-          id: LIVE_ID,
+          id: -1,
           version: liveVersion || '训练中',
           scenario: selectedDataset?.scenario ?? 'pre_reflow',
           name: '',
@@ -484,19 +535,29 @@ export default function Training() {
                 </span>
               )}
             </div>
-            <div className="tab-bar tab-bar--sm">
-              <button
-                className={`tab ${activeTab === 'pre_reflow' ? 'active' : ''}`}
-                onClick={() => switchTab('pre_reflow')}
-              >
-                炉前
-              </button>
-              <button
-                className={`tab ${activeTab === 'post_reflow' ? 'active' : ''}`}
-                onClick={() => switchTab('post_reflow')}
-              >
-                炉后
-              </button>
+            <div className="tb-versions__tools">
+              <div className="tab-bar tab-bar--sm">
+                <button
+                  className={`tab ${activeTab === 'pre_reflow' ? 'active' : ''}`}
+                  onClick={() => switchTab('pre_reflow')}
+                >
+                  炉前
+                </button>
+                <button
+                  className={`tab ${activeTab === 'post_reflow' ? 'active' : ''}`}
+                  onClick={() => switchTab('post_reflow')}
+                >
+                  炉后
+                </button>
+              </div>
+              <div className="tb-select-actions">
+                <button className="text-btn" onClick={selectAll}>
+                  全选
+                </button>
+                <button className="text-btn" onClick={clearAll}>
+                  取消全选
+                </button>
+              </div>
             </div>
             <div className="tb-versions__list">
               {training && (
@@ -506,7 +567,7 @@ export default function Training() {
                     checked={liveChecked}
                     onChange={() => setLiveChecked((v) => !v)}
                   />
-                  <span className="tb-dot" style={{ background: versionColor(LIVE_ID) }} />
+                  <span className="tb-dot" style={{ background: versionColor(liveVersion || 'v1') }} />
                   <span className="tb-version-item__name">{liveVersion || '训练中…'}</span>
                   <span className="muted tb-version-item__scenario">
                     {liveProgress ? `${liveProgress.epoch}/${liveProgress.total}` : '提交中'}
@@ -520,7 +581,7 @@ export default function Training() {
                     checked={checkedIds.includes(v.id)}
                     onChange={() => toggleChecked(v.id)}
                   />
-                  <span className="tb-dot" style={{ background: versionColor(v.id) }} />
+                  <span className="tb-dot" style={{ background: versionColor(v.version) }} />
                   <span className="tb-version-item__name">{v.version}</span>
                   {v.is_active && <span className="tag active-tag">线上</span>}
                 </label>

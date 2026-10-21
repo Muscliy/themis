@@ -1,12 +1,10 @@
 """场景与缺陷类型注册表。
 
 场景（Scenario）是一等公民，贯穿缺陷字典、模型路由与分析维度。
+炉前（pre_reflow）关注锡膏/贴片类缺陷，炉后（post_reflow）关注焊接/外观类缺陷。
 
-**缺陷类型与场景不是互斥关系**：炉前（贴片后/回流前）与炉后（回流后）
-都可能出现位置、极性、焊接等各类缺陷，因此两个场景共用同一套 22 类字典。
-场景只影响统计维度与模型路由，不限制可选缺陷类型。
-
-缺陷 code 与业务方提供的英文定义严格对齐（共 22 类，按业务方表格顺序）。
+注：两个场景的缺陷类型**存在交集**（如 Shift 偏移、WrongPart 错件、Polarity 极反
+在炉后同样会出现），因此不是互斥关系；场景仅作为统计维度与模型路由。
 """
 
 from __future__ import annotations
@@ -21,8 +19,8 @@ class Scenario(str):
     POST_REFLOW = "post_reflow"
 
 
-# 全部缺陷类型（业务方定义，22 类）
-ALL_DEFECTS: list[dict[str, Any]] = [
+# 炉前缺陷类型（锡膏 / 贴片）
+PRE_REFLOW_DEFECTS: list[dict[str, Any]] = [
     {"code": "Missing", "name": "缺件"},
     {"code": "Shift", "name": "偏移"},
     {"code": "Billboard", "name": "侧立"},
@@ -32,34 +30,38 @@ ALL_DEFECTS: list[dict[str, Any]] = [
     {"code": "Polarity", "name": "极反"},
     {"code": "NoSolder", "name": "缺锡"},
     {"code": "ExesSolder", "name": "多锡"},
+    {"code": "ExesComp", "name": "多件"},
+    {"code": "ExcessGlue", "name": "溢胶"},
+]
+
+# 炉后缺陷类型（焊接 / 外观；含与炉前共有的元件类问题）
+POST_REFLOW_DEFECTS: list[dict[str, Any]] = [
     {"code": "DryJoint", "name": "虚焊"},
     {"code": "LiftLead", "name": "翘脚"},
     {"code": "Bridge", "name": "桥连"},
     {"code": "Broken", "name": "破损"},
     {"code": "Scratch", "name": "刮痕"},
     {"code": "PeelOff", "name": "凹陷"},
-    {"code": "ExesComp", "name": "多件"},
     {"code": "SolderBall", "name": "锡珠"},
     {"code": "Particle", "name": "异物"},
     {"code": "Copper", "name": "漏铜"},
-    {"code": "ExcessGlue", "name": "溢胶"},
     {"code": "FalseSolder", "name": "假焊"},
     {"code": "SolderSpike", "name": "拉尖"},
+    # 元件类问题在炉后同样可见
+    {"code": "Shift", "name": "偏移"},
+    {"code": "WrongPart", "name": "错件"},
+    {"code": "Polarity", "name": "极反"},
 ]
 
-# 兼容旧引用
-PRE_REFLOW_DEFECTS = ALL_DEFECTS
-POST_REFLOW_DEFECTS = ALL_DEFECTS
-
-# 场景注册表（两场景共用全量缺陷字典）
+# 场景注册表
 SCENARIOS: dict[str, dict[str, Any]] = {
     Scenario.PRE_REFLOW: {
         "name": "炉前",
-        "defects": ALL_DEFECTS,
+        "defects": PRE_REFLOW_DEFECTS,
     },
     Scenario.POST_REFLOW: {
         "name": "炉后",
-        "defects": ALL_DEFECTS,
+        "defects": POST_REFLOW_DEFECTS,
     },
 }
 
@@ -81,8 +83,10 @@ LEGACY_CODE_MAP: dict[str, str] = {
     "void": "PeelOff",
 }
 
-# 全部缺陷（code → 中文名）
-ALL_DEFECT_NAMES: dict[str, str] = {d["code"]: d["name"] for d in ALL_DEFECTS}
+# 全部缺陷（code → 中文名），用于跨场景查名
+ALL_DEFECT_NAMES: dict[str, str] = {
+    d["code"]: d["name"] for d in PRE_REFLOW_DEFECTS + POST_REFLOW_DEFECTS
+}
 
 
 def scenario_name(scenario: str) -> str:
@@ -91,7 +95,7 @@ def scenario_name(scenario: str) -> str:
 
 
 def defects_of(scenario: str) -> list[dict[str, Any]]:
-    """返回某场景的缺陷类型列表（两场景均为全量 22 类）。"""
+    """返回某场景的缺陷类型列表，未知场景返回空列表。"""
     return SCENARIOS.get(scenario, {}).get("defects", [])
 
 

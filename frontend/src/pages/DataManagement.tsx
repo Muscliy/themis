@@ -62,6 +62,12 @@ export default function DataManagement() {
     api.getRecord(id).then((r) => setDetail(r.data))
   }, [])
 
+  // 支持通过 ?detail=<id> 直接打开详情（便于分享/深链）
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('detail')
+    if (id) openDetail(Number(id))
+  }, [openDetail])
+
   const defectOptions: DefectType[] = useMemo(() => {
     if (!meta) return []
     const scenarios = filters.scenario ? [filters.scenario] : Object.keys(meta)

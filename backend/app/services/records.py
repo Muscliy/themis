@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import or_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import CanonicalRecord
@@ -92,7 +92,13 @@ async def list_records(
     if line:
         stmt = stmt.where(InspectionRecord.line == line)
     if part_ref:
-        stmt = stmt.where(InspectionRecord.part_ref.ilike(f"%{part_ref}%"))
+        like = f"%{part_ref}%"
+        stmt = stmt.where(
+            or_(
+                InspectionRecord.part_ref.ilike(like),
+                InspectionRecord.part_no.ilike(like),
+            )
+        )
     if start:
         stmt = stmt.where(InspectionRecord.detected_at >= start)
     if end:

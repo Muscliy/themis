@@ -673,8 +673,8 @@ a {
 /* ---------- 键值对 ---------- */
 .kv {
   display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 8px 16px;
+  grid-template-columns: 84px 1fr 84px 1fr;
+  gap: 6px 16px;
   margin: 0;
 }
 

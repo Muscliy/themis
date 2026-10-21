@@ -69,7 +69,12 @@ export default function Review() {
     loadQueue()
     api.recordsMeta().then((r) => {
       const scenarios = r.data?.scenarios ?? {}
-      setDefects(Object.values(scenarios).flatMap((s) => s.defects ?? []))
+      // 两个场景共用同一套缺陷字典，按 code 去重
+      const seen = new Map<string, DefectType>()
+      for (const s of Object.values(scenarios)) {
+        for (const d of s.defects ?? []) seen.set(d.code, d)
+      }
+      setDefects([...seen.values()])
     })
   }, [loadStats, loadQueue])
 

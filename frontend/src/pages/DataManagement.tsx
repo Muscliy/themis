@@ -65,7 +65,12 @@ export default function DataManagement() {
   const defectOptions: DefectType[] = useMemo(() => {
     if (!meta) return []
     const scenarios = filters.scenario ? [filters.scenario] : Object.keys(meta)
-    return scenarios.flatMap((s) => meta[s]?.defects ?? [])
+    // 两个场景共用同一套缺陷字典，按 code 去重
+    const seen = new Map<string, DefectType>()
+    for (const s of scenarios) {
+      for (const d of meta[s]?.defects ?? []) seen.set(d.code, d)
+    }
+    return [...seen.values()]
   }, [meta, filters.scenario])
 
   const totalPages = list ? Math.ceil(list.total / PAGE_SIZE) : 1

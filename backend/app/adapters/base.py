@@ -36,6 +36,15 @@ class CanonicalRecord:
     line: str = ""
     part_ref: str = ""
     detected_at: str = ""
+    # ---- 设备上报的扩展元数据 ----
+    part_no: str = ""  # 料号
+    offset_x: float = 0.0  # X 偏移(mm)
+    offset_y: float = 0.0  # Y 偏移(mm)
+    distance: float = 0.0  # 距离(mm)
+    angle: float = 0.0  # 角度(°)
+    barcode: str = ""  # 条形码
+    ng_name: str = ""  # NG 名称
+    extra: dict = field(default_factory=dict)  # 其他扩展信息
     rois: list[CanonicalROI] = field(default_factory=list)
 
 

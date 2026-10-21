@@ -54,6 +54,15 @@ export interface RecordItem {
   part_ref: string
   detected_at: string
   status: string
+  // 扩展元数据
+  part_no?: string
+  offset_x?: number
+  offset_y?: number
+  distance?: number
+  angle?: number
+  barcode?: string
+  ng_name?: string
+  extra?: Record<string, unknown>
 }
 
 export interface RoiItem {
@@ -380,3 +389,4 @@ export const api = {
 
 export const scenarioLabel = (scenario: string): string =>
   scenario === 'pre_reflow' ? '炉前' : scenario === 'post_reflow' ? '炉后' : scenario
+

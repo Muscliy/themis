@@ -50,8 +50,27 @@ async def get_db() -> AsyncIterator[AsyncSession]:
 
 
 async def init_db() -> None:
-    """建表（开发阶段用 create_all，生产迁移用 Alembic）。"""
+    """建表（开发阶段用 create_all，生产迁移用 Alembic），并补齐新增列。"""
     from app import models  # noqa: F401  确保所有模型已注册
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_missing_columns)
+
+
+def _ensure_missing_columns(sync_conn) -> None:
+    """轻量列迁移：为已存在的表补齐 ORM 中新增的列（可空，代码侧兜底默认值）。"""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(sync_conn)
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            col_type = column.type.compile(sync_conn.dialect)
+            sync_conn.execute(
+                text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {col_type}')
+            )

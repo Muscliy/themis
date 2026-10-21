@@ -10,3 +10,5 @@ router = APIRouter()
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "version": get_settings().app_version}
+
+

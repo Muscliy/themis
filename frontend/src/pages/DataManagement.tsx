@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   api,
   scenarioLabel,
@@ -9,6 +9,16 @@ import {
   type RoiItem,
   type InferenceResultItem,
 } from '../api/client'
+
+const fmtNum = (v?: number, digits = 2): string =>
+  v === undefined || v === null || Number.isNaN(v) ? '-' : v.toFixed(digits)
+
+const EXTRA_LABELS: Record<string, string> = {
+  machine: '设备机型',
+  operator: '操作员',
+  recipe: '检测程式',
+  light: '光源模式',
+}
 
 interface Filters {
   scenario: string
@@ -211,14 +221,30 @@ function DetailDrawer({ detail, onClose }: { detail: Detail; onClose: () => void
         <div className="drawer__section">
           <h4 className="drawer__subtitle">元数据</h4>
           <dl className="kv">
-            <dt>板卡序列号</dt>
-            <dd className="mono">{record.board_serial}</dd>
+            <dt>PCB 编号</dt>
+            <dd className="mono">{record.board_serial || '-'}</dd>
+            <dt>拼板编号</dt>
+            <dd className="mono">{record.panel_id || '-'}</dd>
+            <dt>料号</dt>
+            <dd className="mono">{record.part_no || '-'}</dd>
+            <dt>条形码</dt>
+            <dd className="mono">{record.barcode || '-'}</dd>
             <dt>场景</dt>
             <dd>{scenarioLabel(record.scenario)}</dd>
             <dt>缺陷类型</dt>
             <dd>{record.defect_name}</dd>
+            <dt>NG 名称</dt>
+            <dd>{record.ng_name || record.defect_name || '-'}</dd>
             <dt>位号</dt>
-            <dd>{record.part_ref}</dd>
+            <dd>{record.part_ref || '-'}</dd>
+            <dt>X 偏移</dt>
+            <dd className="mono">{fmtNum(record.offset_x)} mm</dd>
+            <dt>Y 偏移</dt>
+            <dd className="mono">{fmtNum(record.offset_y)} mm</dd>
+            <dt>距离</dt>
+            <dd className="mono">{fmtNum(record.distance)} mm</dd>
+            <dt>角度</dt>
+            <dd className="mono">{fmtNum(record.angle, 1)}°</dd>
             <dt>线体 / 设备</dt>
             <dd>
               {record.line} / {record.station_id}
@@ -226,6 +252,21 @@ function DetailDrawer({ detail, onClose }: { detail: Detail; onClose: () => void
             <dt>检测时间</dt>
             <dd className="mono">{record.detected_at?.replace('T', ' ')}</dd>
           </dl>
+          {record.extra && Object.keys(record.extra).length > 0 && (
+            <>
+              <h4 className="drawer__subtitle" style={{ marginTop: 16 }}>
+                其他信息
+              </h4>
+              <dl className="kv">
+                {Object.entries(record.extra).map(([k, v]) => (
+                  <Fragment key={k}>
+                    <dt>{EXTRA_LABELS[k] ?? k}</dt>
+                    <dd className="mono">{String(v ?? '-')}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </>
+          )}
         </div>
 
         <div className="drawer__section">

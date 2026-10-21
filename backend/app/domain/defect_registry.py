@@ -1,7 +1,9 @@
 """场景与缺陷类型注册表。
 
 场景（Scenario）是一等公民，贯穿缺陷字典、模型路由与分析维度。
-炉前（pre_reflow）关注锡膏/贴片类缺陷，炉后（post_reflow）关注焊接类缺陷。
+炉前（pre_reflow）关注锡膏/贴片类缺陷，炉后（post_reflow）关注焊接/外观类缺陷。
+
+缺陷 code 与业务方提供的英文定义严格对齐（共 22 类）。
 """
 
 from __future__ import annotations
@@ -18,24 +20,32 @@ class Scenario(str):
 
 # 炉前缺陷类型（锡膏 / 贴片）
 PRE_REFLOW_DEFECTS: list[dict[str, Any]] = [
-    {"code": "missing_component", "name": "漏件"},
-    {"code": "offset", "name": "偏位"},
-    {"code": "wrong_component", "name": "错件"},
-    {"code": "reversed_polarity", "name": "极性反"},
-    {"code": "tombstone", "name": "立碑"},
-    {"code": "paste_bridge", "name": "锡膏桥连"},
-    {"code": "insufficient_paste", "name": "锡膏不足"},
+    {"code": "Missing", "name": "缺件"},
+    {"code": "Shift", "name": "偏移"},
+    {"code": "Billboard", "name": "侧立"},
+    {"code": "Tombstone", "name": "立碑"},
+    {"code": "Flipover", "name": "反贴"},
+    {"code": "WrongPart", "name": "错件"},
+    {"code": "Polarity", "name": "极反"},
+    {"code": "NoSolder", "name": "缺锡"},
+    {"code": "ExesSolder", "name": "多锡"},
+    {"code": "ExesComp", "name": "多件"},
+    {"code": "ExcessGlue", "name": "溢胶"},
 ]
 
-# 炉后缺陷类型（焊接）
+# 炉后缺陷类型（焊接 / 外观）
 POST_REFLOW_DEFECTS: list[dict[str, Any]] = [
-    {"code": "bridge", "name": "桥连"},
-    {"code": "insufficient_solder", "name": "少锡"},
-    {"code": "cold_joint", "name": "虚焊"},
-    {"code": "solder_ball", "name": "锡珠"},
-    {"code": "lifted_lead", "name": "浮起"},
-    {"code": "cold_solder", "name": "冷焊"},
-    {"code": "void", "name": "空洞"},
+    {"code": "DryJoint", "name": "虚焊"},
+    {"code": "LiftLead", "name": "翘脚"},
+    {"code": "Bridge", "name": "桥连"},
+    {"code": "Broken", "name": "破损"},
+    {"code": "Scratch", "name": "刮痕"},
+    {"code": "PeelOff", "name": "凹陷"},
+    {"code": "SolderBall", "name": "锡珠"},
+    {"code": "Particle", "name": "异物"},
+    {"code": "Copper", "name": "漏铜"},
+    {"code": "FalseSolder", "name": "假焊"},
+    {"code": "SolderSpike", "name": "拉尖"},
 ]
 
 # 场景注册表
@@ -50,6 +60,29 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
 }
 
+# 旧版 code → 新版 code（用于历史数据迁移）
+LEGACY_CODE_MAP: dict[str, str] = {
+    "missing_component": "Missing",
+    "offset": "Shift",
+    "wrong_component": "WrongPart",
+    "reversed_polarity": "Polarity",
+    "tombstone": "Tombstone",
+    "paste_bridge": "Bridge",
+    "insufficient_paste": "NoSolder",
+    "bridge": "Bridge",
+    "insufficient_solder": "NoSolder",
+    "cold_joint": "DryJoint",
+    "solder_ball": "SolderBall",
+    "lifted_lead": "LiftLead",
+    "cold_solder": "FalseSolder",
+    "void": "PeelOff",
+}
+
+# 全部缺陷（code → 中文名），用于 code 无关的场景查询
+ALL_DEFECT_NAMES: dict[str, str] = {
+    d["code"]: d["name"] for d in PRE_REFLOW_DEFECTS + POST_REFLOW_DEFECTS
+}
+
 
 def scenario_name(scenario: str) -> str:
     """返回场景中文名，未知场景原样返回。"""
@@ -62,8 +95,13 @@ def defects_of(scenario: str) -> list[dict[str, Any]]:
 
 
 def defect_name(scenario: str, code: str) -> str:
-    """按场景 + code 返回缺陷中文名，未知时返回 code 本身。"""
+    """按场景 + code 返回缺陷中文名；场景未命中时回退到全量字典，再回退 code。"""
     for d in defects_of(scenario):
         if d["code"] == code:
             return d["name"]
-    return code
+    return ALL_DEFECT_NAMES.get(code, code)
+
+
+def normalize_code(code: str) -> str:
+    """把历史 code 归一化为新 code（未知 code 原样返回）。"""
+    return LEGACY_CODE_MAP.get(code, code)

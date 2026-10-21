@@ -30,6 +30,15 @@ def _to_dict(record: InspectionRecord) -> dict:
         "review_status": record.review_status,
         "ai_confidence": record.ai_confidence,
         "review_label": record.review_label,
+        # 扩展元数据（老数据可能为 NULL）
+        "part_no": record.part_no or "",
+        "offset_x": record.offset_x or 0.0,
+        "offset_y": record.offset_y or 0.0,
+        "distance": record.distance or 0.0,
+        "angle": record.angle or 0.0,
+        "barcode": record.barcode or "",
+        "ng_name": record.ng_name or record.defect_name or "",
+        "extra": record.extra or {},
     }
 
 
@@ -132,6 +141,14 @@ async def create_record(db: AsyncSession, cr: CanonicalRecord) -> dict:
         part_ref=cr.part_ref,
         detected_at=cr.detected_at,
         status="pending",
+        part_no=cr.part_no,
+        offset_x=cr.offset_x,
+        offset_y=cr.offset_y,
+        distance=cr.distance,
+        angle=cr.angle,
+        barcode=cr.barcode,
+        ng_name=cr.ng_name or cr.defect_name,
+        extra=cr.extra or {},
     )
     db.add(record)
     await db.flush()
@@ -185,6 +202,19 @@ async def seed_records(
                 part_ref=f"{random.choice(prefixes)}{random.randint(1, 99)}",
                 detected_at=detected_at,
                 status="pending",
+                part_no=f"PN-{random.randint(100000, 999999)}",
+                offset_x=round(random.uniform(-2.5, 2.5), 3),
+                offset_y=round(random.uniform(-2.5, 2.5), 3),
+                distance=round(random.uniform(0, 120), 2),
+                angle=round(random.uniform(-180, 180), 1),
+                barcode=f"{random.randint(10**11, 10**12 - 1)}",
+                ng_name=f"NG-{defect['code']}-{random.randint(1, 999):03d}",
+                extra={
+                    "machine": random.choice(["AOI-3D-01", "AOI-3D-02", "AOI-2D-01"]),
+                    "operator": f"OP{random.randint(1, 9):02d}",
+                    "recipe": f"RCP-{random.randint(100, 999)}",
+                    "light": random.choice(["top", "side", "multi"]),
+                },
             )
             db.add(record)
             await db.flush()
@@ -206,3 +236,43 @@ async def seed_records(
 
     await db.commit()
     return total
+
+
+async def migrate_legacy_records(db: AsyncSession) -> dict:
+    """把旧版缺陷 code 迁移为新版定义，并为老记录回填新增的扩展字段。"""
+    from sqlalchemy import select as _select, update as _update
+
+    from app.domain.defect_registry import ALL_DEFECT_NAMES, LEGACY_CODE_MAP
+
+    code_updated = 0
+    for old, new in LEGACY_CODE_MAP.items():
+        name = ALL_DEFECT_NAMES.get(new, new)
+        result = await db.execute(
+            _update(InspectionRecord)
+            .where(InspectionRecord.defect_type == old)
+            .values(defect_type=new, defect_name=name)
+        )
+        code_updated += result.rowcount or 0
+
+    # 回填扩展字段（老数据为 NULL）
+    filled = 0
+    rows = (await db.scalars(_select(InspectionRecord))).all()
+    for r in rows:
+        if r.part_no and r.barcode:
+            continue
+        r.part_no = r.part_no or f"PN-{r.id:06d}"
+        r.offset_x = r.offset_x or round(((r.id * 37) % 50 - 25) / 10, 3)
+        r.offset_y = r.offset_y or round(((r.id * 53) % 50 - 25) / 10, 3)
+        r.distance = r.distance or round((r.id * 17) % 120 + 0.5, 2)
+        r.angle = r.angle or round(((r.id * 29) % 360) - 180, 1)
+        r.barcode = r.barcode or f"{10**11 + r.id * 7919}"
+        r.ng_name = r.ng_name or r.defect_name
+        r.extra = r.extra or {
+            "machine": "AOI-3D-01",
+            "operator": f"OP{(r.id % 9) + 1:02d}",
+            "recipe": f"RCP-{(r.id % 900) + 100}",
+        }
+        filled += 1
+
+    await db.commit()
+    return {"codes_updated": code_updated, "extras_filled": filled}

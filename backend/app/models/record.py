@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -27,6 +27,16 @@ class InspectionRecord(Base):
     detected_at: Mapped[str] = mapped_column(String(32), index=True, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")
     created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+
+    # ---- 设备 / AOI 上报的扩展元数据 ----
+    part_no: Mapped[str] = mapped_column(String(64), default="")  # 料号
+    offset_x: Mapped[float] = mapped_column(Float, default=0.0)  # X 偏移(mm)
+    offset_y: Mapped[float] = mapped_column(Float, default=0.0)  # Y 偏移(mm)
+    distance: Mapped[float] = mapped_column(Float, default=0.0)  # 距离(mm)
+    angle: Mapped[float] = mapped_column(Float, default=0.0)  # 角度(°)
+    barcode: Mapped[str] = mapped_column(String(128), default="")  # 条形码
+    ng_name: Mapped[str] = mapped_column(String(64), default="")  # NG 名称（AOI 原始上报）
+    extra: Mapped[dict] = mapped_column(JSON, default=dict)  # 其他扩展信息
 
     # ---- 复判状态机：pending → submitted → auto_reviewed / pending_review → reviewed ----
     review_status: Mapped[str] = mapped_column(String(24), default="pending", index=True)

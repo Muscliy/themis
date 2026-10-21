@@ -34,6 +34,9 @@ async def lifespan(app: FastAPI):
             await record_service.seed_records(db)
             await inference_service.pre_infer_all(db)
             review_service.spawn_pending_review(40)
+        else:
+            # 老库：缺陷 code 迁移为业务方定义 + 回填扩展元数据
+            await record_service.migrate_legacy_records(db)
         await dataset_service.seed_datasets(db)
     yield
 

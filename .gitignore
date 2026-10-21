@@ -42,3 +42,7 @@ mlruns/
 
 # ---- 参考数据（TensorBoard events 等）----
 resource/
+
+# 独立子项目（各自维护 git 仓库）
+MisAOIMocker/
+MisInfer/

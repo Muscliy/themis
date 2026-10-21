@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 
 export type IconName =
   | 'dashboard'
+  | 'devices'
   | 'data'
   | 'review'
   | 'inference'
@@ -50,6 +51,14 @@ const icons: Record<IconName, ReactElement> = {
       <rect x="7" y="11" width="3" height="6" rx="0.5" />
       <rect x="12" y="7" width="3" height="10" rx="0.5" />
       <rect x="17" y="13" width="3" height="4" rx="0.5" />
+    </>
+  ),
+  devices: (
+    <>
+      <rect x="3" y="4" width="18" height="7" rx="2" />
+      <rect x="3" y="13" width="18" height="7" rx="2" />
+      <line x1="7" y1="7.5" x2="7.01" y2="7.5" />
+      <line x1="7" y1="16.5" x2="7.01" y2="16.5" />
     </>
   ),
   settings: (

@@ -8,6 +8,7 @@ export interface NavItem {
 
 export const navItems: NavItem[] = [
   { path: '/dashboard', label: '概览', icon: 'dashboard' },
+  { path: '/devices', label: '设备管理', icon: 'devices' },
   { path: '/data', label: '数据管理', icon: 'data' },
   { path: '/review', label: '智能复判', icon: 'review' },
   { path: '/inference', label: '模型推理', icon: 'inference' },

@@ -42,6 +42,28 @@ export interface ScenarioMeta {
   defects: DefectType[]
 }
 
+export interface DeviceItem {
+  id: number
+  device_id: string
+  kind: string
+  kind_label: string
+  name: string
+  host: string
+  port: number
+  version: string
+  online: boolean
+  status: string
+  registered_at: string
+  last_heartbeat_at: string
+}
+
+export interface DeviceList {
+  items: DeviceItem[]
+  total: number
+  online: number
+  offline_after: number
+}
+
 export interface RecordItem {
   id: number
   board_serial: string
@@ -385,6 +407,10 @@ export const api = {
     }),
 
   deleteVersion: (id: number) => request<{ id: number }>(`/training/versions/${id}`, { method: 'DELETE' }),
+
+  // ---- 设备管理 ----
+  devices: (kind?: 'aoi' | 'infer') =>
+    request<DeviceList>(`/devices${kind ? `?kind=${kind}` : ''}`),
 }
 
 export const scenarioLabel = (scenario: string): string =>

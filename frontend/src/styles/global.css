@@ -1505,3 +1505,29 @@ a {
   overflow-y: auto;
   padding: 16px 20px 20px;
 }
+
+/* ---------- 设备状态 ---------- */
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9ca3af;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.status-dot.online {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+}
+
+.status-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.status-text.online {
+  color: #15803d;
+  font-weight: 500;
+}

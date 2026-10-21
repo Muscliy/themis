@@ -3,6 +3,7 @@ import MainLayout from './layouts/MainLayout'
 import Analytics from './pages/Analytics'
 import Dashboard from './pages/Dashboard'
 import DataManagement from './pages/DataManagement'
+import Devices from './pages/Devices'
 import Inference from './pages/Inference'
 import Review from './pages/Review'
 import Settings from './pages/Settings'
@@ -14,6 +15,7 @@ export default function App() {
       <Route element={<MainLayout />}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/devices" element={<Devices />} />
         <Route path="/data" element={<DataManagement />} />
         <Route path="/review" element={<Review />} />
         <Route path="/inference" element={<Inference />} />

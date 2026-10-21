@@ -81,7 +81,7 @@ export default function DataManagement() {
   return (
     <div className="page">
       <h1 className="page__title">数据管理</h1>
-      <p className="page__desc">AOI 检测记录与 ROI（mock 数据）</p>
+      <p className="page__desc">AOI检测记录，与ROI数据</p>
 
       <div className="filter-bar">
         <select
@@ -143,6 +143,7 @@ export default function DataManagement() {
               <th>场景</th>
               <th>缺陷类型</th>
               <th>位号</th>
+              <th>料号</th>
               <th>线体</th>
               <th>检测时间</th>
               <th>状态</th>
@@ -159,6 +160,7 @@ export default function DataManagement() {
                 </td>
                 <td>{r.defect_name}</td>
                 <td>{r.part_ref}</td>
+                <td className="mono">{r.part_no || '-'}</td>
                 <td>{r.line}</td>
                 <td className="mono">{r.detected_at?.replace('T', ' ')}</td>
                 <td>{r.status === 'inferred' ? '已推理' : '待处理'}</td>
@@ -177,7 +179,7 @@ export default function DataManagement() {
             ))}
             {!list?.items.length && (
               <tr>
-                <td colSpan={9} className="table-empty">
+                <td colSpan={10} className="table-empty">
                   暂无数据
                 </td>
               </tr>
@@ -206,23 +208,26 @@ export default function DataManagement() {
         </button>
       </div>
 
-      {detail && <DetailDrawer detail={detail} onClose={() => setDetail(null)} />}
+      {detail && <DetailModal detail={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }
 
-function DetailDrawer({ detail, onClose }: { detail: Detail; onClose: () => void }) {
+function DetailModal({ detail, onClose }: { detail: Detail; onClose: () => void }) {
   const { record, rois, results } = detail
   return (
-    <div className="drawer-mask" onClick={onClose}>
-      <div className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer__head">
-          <h3 className="drawer__title">记录详情 #{record.id}</h3>
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal modal--lg" onClick={(e) => e.stopPropagation()}>
+        <div className="modal__head">
+          <h3 className="modal__title" style={{ margin: 0 }}>
+            记录详情 #{record.id}
+          </h3>
           <button className="btn btn--ghost" onClick={onClose}>
             关闭
           </button>
         </div>
 
+        <div className="modal__body">
         <div className="drawer__section">
           <h4 className="drawer__subtitle">元数据</h4>
           <dl className="kv">
@@ -304,6 +309,7 @@ function DetailDrawer({ detail, onClose }: { detail: Detail; onClose: () => void
               <span className="muted">{r.model_version}</span>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

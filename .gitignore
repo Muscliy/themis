@@ -44,5 +44,5 @@ mlruns/
 resource/
 
 # 独立子项目（各自维护 git 仓库）
-MisAOIMocker/
+MisAOI/
 MisInfer/

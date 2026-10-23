@@ -1864,3 +1864,132 @@ a {
   color: var(--warning);
   font-size: 12.5px;
 }
+
+/* ---------- 负载管理：来源标记 / 手动指定 ---------- */
+.panel-head__actions {
+  display: flex;
+  align-items: center;
+}
+
+.load-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.load-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--brand);
+  display: inline-block;
+}
+
+.load-manual {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+}
+
+.load-slot.manual {
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.load-slot.degraded {
+  background: #fdf7ec;
+  color: var(--warning);
+  border: 1px dashed var(--warning);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bind-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bind-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.bind-field select,
+.bind-field input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.bind-field select:focus,
+.bind-field input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.bind-current {
+  margin-top: 14px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12.5px;
+}
+
+.bind-done {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: #eaf3de;
+  color: var(--success);
+  font-size: 12.5px;
+}
+
+.bind-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.confirm-box {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #f0d9d9;
+  border-radius: var(--radius);
+  background: #fdf3f3;
+  font-size: 13px;
+}
+
+.confirm-box__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}

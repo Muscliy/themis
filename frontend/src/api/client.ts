@@ -329,6 +329,11 @@ export interface LoadAoiItem {
   name: string
   online: boolean
   endpoint: string
+  source: string
+  degraded: boolean
+  infer_device_id: string
+  binding?: string
+  note?: string
 }
 
 export interface LoadInferNode {
@@ -338,6 +343,7 @@ export interface LoadInferNode {
   version: string
   capacity: number
   load: number
+  manual_count: number
   assigned: LoadAoiItem[]
 }
 
@@ -350,8 +356,17 @@ export interface LoadBalanceState {
   updated_at: string | null
   nodes: LoadInferNode[]
   unassigned: LoadAoiItem[]
+  degraded: LoadAoiItem[]
   aoi_online: number
   infer_online: number
+}
+
+export interface BindingItem {
+  aoi_device_id: string
+  infer_device_id: string
+  note: string
+  assigned_at: string
+  updated_at: string
 }
 
 // ---- API ----
@@ -488,6 +503,19 @@ export const api = {
 
   // ---- 负载管理 ----
   loadBalance: () => request<LoadBalanceState>('/devices/load-balance'),
+
+  bindings: () => request<BindingItem[]>('/devices/load-balance/bindings'),
+
+  setBinding: (aoiDeviceId: string, inferDeviceId: string, note = '') =>
+    request<BindingItem>(`/devices/load-balance/bindings/${aoiDeviceId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ infer_device_id: inferDeviceId, note }),
+    }),
+
+  removeBinding: (aoiDeviceId: string) =>
+    request<{ aoi_device_id: string }>(`/devices/load-balance/bindings/${aoiDeviceId}`, {
+      method: 'DELETE',
+    }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

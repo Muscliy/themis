@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from '../components/Icon'
-import { api, type DeviceItem, type DeviceList, type LoadBalanceState } from '../api/client'
+import {
+  api,
+  type BindingItem,
+  type DeviceItem,
+  type DeviceList,
+  type LoadBalanceState,
+  type LoadAoiItem,
+} from '../api/client'
 
 const REFRESH_MS = 10_000
 
@@ -65,9 +72,33 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
   )
 }
 
+/** 单台 AOI 的分配来源标签 */
+function AoiChip({ aoi }: { aoi: LoadAoiItem }) {
+  const manual = aoi.source === 'manual'
+  const cls = ['load-slot', manual ? 'manual' : '', aoi.degraded ? 'degraded' : '']
+    .filter(Boolean)
+    .join(' ')
+
+  let tip = aoi.device_id
+  if (manual) {
+    tip = aoi.degraded
+      ? `手动指定 ${aoi.binding}（离线，暂由 ${aoi.infer_device_id || '本机'} 承接）`
+      : `手动指定 ${aoi.binding}`
+  }
+
+  return (
+    <span className={cls} title={tip}>
+      {manual && <Icon name="pin" size={11} />}
+      {aoi.device_id}
+    </span>
+  )
+}
+
 /** 负载管理：每台在线推理机 → 分到它名下的在线 AOI 设备 */
 function LoadPanel({ state }: { state: LoadBalanceState | null }) {
   if (!state) return <div className="empty-hint">加载中…</div>
+
+  const manualTotal = state.nodes.reduce((s, n) => s + n.manual_count, 0)
 
   return (
     <>
@@ -77,9 +108,19 @@ function LoadPanel({ state }: { state: LoadBalanceState | null }) {
           在线 AOI {state.aoi_online} 台 · 在线推理机 {state.infer_online} 台 · 单机容量{' '}
           {state.capacity} 台
         </span>
+        {manualTotal > 0 && <span className="tag active-tag">手动 {manualTotal} 台</span>}
         <span className="muted load-summary__right">
           分配版本 v{state.revision}
           {state.updated_at ? ` · ${state.updated_at.replace('T', ' ')}` : ''}
+        </span>
+      </div>
+
+      <div className="load-legend">
+        <span>
+          <Icon name="pin" size={12} /> 手动指定
+        </span>
+        <span>
+          <span className="legend-dot" /> 动态分配
         </span>
       </div>
 
@@ -90,6 +131,12 @@ function LoadPanel({ state }: { state: LoadBalanceState | null }) {
               <div className="load-node__head">
                 <span className="status-dot online" />
                 <span className="mono load-node__name">{node.device_id}</span>
+                {node.manual_count > 0 && (
+                  <span className="load-manual" title="手动指定数量">
+                    <Icon name="pin" size={11} />
+                    {node.manual_count}
+                  </span>
+                )}
                 <span className={node.load >= node.capacity ? 'load-count full' : 'load-count'}>
                   {node.load}/{node.capacity}
                 </span>
@@ -103,9 +150,7 @@ function LoadPanel({ state }: { state: LoadBalanceState | null }) {
               </div>
               <div className="load-slots">
                 {node.assigned.map((a) => (
-                  <span className="load-slot" key={a.device_id} title={`${a.device_id} · ${a.endpoint}`}>
-                    {a.device_id}
-                  </span>
+                  <AoiChip key={a.device_id} aoi={a} />
                 ))}
                 {Array.from({ length: Math.max(0, node.capacity - node.load) }).map((_, i) => (
                   <span className="load-slot empty" key={`free-${i}`}>
@@ -125,7 +170,7 @@ function LoadPanel({ state }: { state: LoadBalanceState | null }) {
           <Icon name="devices" size={14} />
           <span>
             有 {state.unassigned.length} 台 AOI 未分配（推理机容量不足）：
-            {state.unassigned.map((u) => u.device_id).join('、')}
+            {state.unassigned.map((u) => u.device_id).join('、')}。可在右上角手动指定。
           </span>
         </div>
       )}
@@ -133,10 +178,190 @@ function LoadPanel({ state }: { state: LoadBalanceState | null }) {
   )
 }
 
+/** 手动指定弹窗 */
+function BindModal({
+  open,
+  aoi,
+  infer,
+  onClose,
+  onChanged,
+}: {
+  open: boolean
+  aoi: DeviceItem[]
+  infer: DeviceItem[]
+  onClose: () => void
+  onChanged: () => void
+}) {
+  const [bindings, setBindings] = useState<BindingItem[]>([])
+  const [aoiId, setAoiId] = useState('')
+  const [inferId, setInferId] = useState('')
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [done, setDone] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    setError('')
+    setDone('')
+    setConfirming(false)
+    api.bindings().then((r) => setBindings(r.data ?? []))
+  }, [open])
+
+  const current = bindings.find((b) => b.aoi_device_id === aoiId)
+
+  const pickAoi = (id: string) => {
+    setAoiId(id)
+    setError('')
+    setDone('')
+    setConfirming(false)
+    const b = bindings.find((x) => x.aoi_device_id === id)
+    setInferId(b?.infer_device_id ?? '')
+    setNote(b?.note ?? '')
+  }
+
+  const save = async () => {
+    if (!aoiId || !inferId) {
+      setError('请选择 AOI 与目标推理机')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      await api.setBinding(aoiId, inferId, note)
+      setDone('已保存，分配立即生效')
+      const r = await api.bindings()
+      setBindings(r.data ?? [])
+      onChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    setSaving(true)
+    setError('')
+    try {
+      await api.removeBinding(aoiId)
+      setDone('已解除，恢复动态分配')
+      setConfirming(false)
+      const r = await api.bindings()
+      setBindings(r.data ?? [])
+      setInferId('')
+      setNote('')
+      onChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '解除失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 className="modal__title">手动指定负载</h3>
+        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
+          手动建立 AOI → 推理机的固定映射，优先级最高，均衡器不会改动它。
+        </p>
+
+        <div className="bind-form">
+          <label className="bind-field">
+            <span className="bind-field__label">AOI 设备</span>
+            <select value={aoiId} onChange={(e) => pickAoi(e.target.value)}>
+              <option value="">选择 AOI…</option>
+              {aoi.map((d) => (
+                <option key={d.device_id} value={d.device_id}>
+                  {d.device_id}
+                  {d.online ? '' : '（离线）'}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="bind-field">
+            <span className="bind-field__label">目标推理机</span>
+            <select value={inferId} onChange={(e) => setInferId(e.target.value)}>
+              <option value="">选择推理机…</option>
+              {infer.map((d) => (
+                <option key={d.device_id} value={d.device_id}>
+                  {d.device_id}
+                  {d.online ? '' : '（离线）'}
+                  {d.host ? ` · ${d.host}:${d.port}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="bind-field">
+            <span className="bind-field__label">备注（可选）</span>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="如：产线 A 固定、炉前专用"
+              maxLength={256}
+            />
+          </label>
+        </div>
+
+        {current && (
+          <div className="bind-current">
+            当前已手动指定：{current.aoi_device_id} → {current.infer_device_id}
+            {current.note ? `（${current.note}）` : ''}
+          </div>
+        )}
+
+        {done && <div className="bind-done">{done}</div>}
+        {error && <div className="form-error">{error}</div>}
+
+        {confirming ? (
+          <div className="confirm-box">
+            <span>
+              确定解除 {aoiId} 的手动指定？解除后由负载策略动态分配。
+            </span>
+            <div className="confirm-box__actions">
+              <button className="btn btn--sm" onClick={() => setConfirming(false)}>
+                取消
+              </button>
+              <button className="btn btn--sm btn--danger" onClick={remove} disabled={saving}>
+                解除
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="bind-actions">
+            {current && (
+              <button
+                className="btn btn--sm btn--danger-ghost"
+                onClick={() => setConfirming(true)}
+              >
+                解除指定
+              </button>
+            )}
+            <span style={{ flex: 1 }} />
+            <button className="btn btn--sm" onClick={onClose}>
+              关闭
+            </button>
+            <button className="btn btn--sm btn--primary" onClick={save} disabled={saving}>
+              {saving ? '保存中…' : '保存'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function Devices() {
   const [aoi, setAoi] = useState<DeviceList | null>(null)
   const [infer, setInfer] = useState<DeviceList | null>(null)
   const [load, setLoad] = useState<LoadBalanceState | null>(null)
+  const [bindOpen, setBindOpen] = useState(false)
 
   const refresh = useCallback(() => {
     api.devices('aoi').then((r) => setAoi(r.data ?? null))
@@ -166,9 +391,15 @@ export default function Devices() {
           <h3 className="panel__title" style={{ margin: 0 }}>
             负载管理
           </h3>
-          <span className="muted" style={{ fontSize: 12 }}>
-            按「系统设置 · 负载策略」动态分配，每 10 秒刷新
-          </span>
+          <div className="panel-head__actions">
+            <span className="muted" style={{ fontSize: 12, marginRight: 10 }}>
+              按「系统设置 · 负载策略」动态分配，每 10 秒刷新
+            </span>
+            <button className="btn btn--sm" onClick={() => setBindOpen(true)} title="手动指定负载">
+              <Icon name="pin" size={13} />
+              <span style={{ marginLeft: 4 }}>手动指定</span>
+            </button>
+          </div>
         </div>
         <LoadPanel state={load} />
       </div>
@@ -196,6 +427,14 @@ export default function Devices() {
         </div>
         <DeviceTable list={infer} empty="暂无 Infer 端注册" />
       </div>
+
+      <BindModal
+        open={bindOpen}
+        aoi={aoi?.items ?? []}
+        infer={infer?.items ?? []}
+        onClose={() => setBindOpen(false)}
+        onChanged={refresh}
+      />
     </div>
   )
 }

@@ -12,6 +12,8 @@ export type IconName =
   | 'balance'
   | 'direct'
   | 'check'
+  | 'pin'
+  | 'close'
 
 const icons: Record<IconName, ReactElement> = {
   dashboard: (
@@ -88,6 +90,13 @@ const icons: Record<IconName, ReactElement> = {
     </>
   ),
   check: <path d="M4 12.5 9.5 18 20 6.5" />,
+  pin: (
+    <>
+      <path d="M12 21s-6.5-5.4-6.5-10.3A6.5 6.5 0 0 1 18.5 10.7C18.5 15.6 12 21 12 21z" />
+      <circle cx="12" cy="10.5" r="2.2" />
+    </>
+  ),
+  close: <path d="M6 6l12 12M18 6L6 18" />,
 }
 
 export default function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

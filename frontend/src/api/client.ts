@@ -298,11 +298,17 @@ export interface RunModeMeta {
   detail: string
 }
 
+export interface LoadPolicyMeta {
+  value: string
+  label: string
+  desc: string
+}
+
 export interface SystemConfigData {
   version: number
   system: {
     run_mode: string
-    direct_node: string
+    load_policy: string
   }
   updated_at?: string | null
 }
@@ -313,7 +319,39 @@ export interface SystemConfigSnapshot {
   exists: boolean
   updated_at: string | null
   modes: RunModeMeta[]
+  policies: LoadPolicyMeta[]
   defaults: SystemConfigData
+}
+
+// ---- 负载管理 ----
+export interface LoadAoiItem {
+  device_id: string
+  name: string
+  online: boolean
+  endpoint: string
+}
+
+export interface LoadInferNode {
+  device_id: string
+  name: string
+  endpoint: string
+  version: string
+  capacity: number
+  load: number
+  assigned: LoadAoiItem[]
+}
+
+export interface LoadBalanceState {
+  policy: string
+  policy_label: string
+  capacity: number
+  run_mode: string
+  revision: number
+  updated_at: string | null
+  nodes: LoadInferNode[]
+  unassigned: LoadAoiItem[]
+  aoi_online: number
+  infer_online: number
 }
 
 // ---- API ----
@@ -442,11 +480,14 @@ export const api = {
   // ---- 系统设置 ----
   systemConfig: () => request<SystemConfigSnapshot>('/system/config'),
 
-  updateSystemConfig: (system: { run_mode?: string; direct_node?: string }) =>
+  updateSystemConfig: (system: { run_mode?: string; load_policy?: string }) =>
     request<SystemConfigSnapshot>('/system/config', {
       method: 'PUT',
       body: JSON.stringify({ system }),
     }),
+
+  // ---- 负载管理 ----
+  loadBalance: () => request<LoadBalanceState>('/devices/load-balance'),
 }
 
 export const scenarioLabel = (scenario: string): string =>

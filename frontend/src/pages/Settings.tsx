@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Icon, { type IconName } from '../components/Icon'
-import { api, type DeviceItem, type SystemConfigSnapshot } from '../api/client'
+import { api, type SystemConfigSnapshot } from '../api/client'
 
 /** 运行模式 → 图标 */
 const MODE_ICON: Record<string, IconName> = {
@@ -13,13 +13,13 @@ const FALLBACK_MODES = [
   {
     value: 'dynamic_load',
     label: '动态负载',
-    desc: '按推理机实时负载分配任务，支持多机横向扩展与故障避让。',
+    desc: 'AOI 的推理请求先发给主服务，由主服务按「负载策略」转发到对应推理机。',
     detail: '',
   },
   {
     value: 'direct',
     label: '直连',
-    desc: '任务直接下发到指定推理端，不做负载均衡与排队。',
+    desc: 'AOI 的推理请求直接发往「负载策略」分配给它的推理机，不经过主服务转发。',
     detail: '',
   },
 ]
@@ -31,9 +31,8 @@ function fmtTime(iso: string | null | undefined): string {
 
 export default function Settings() {
   const [snap, setSnap] = useState<SystemConfigSnapshot | null>(null)
-  const [nodes, setNodes] = useState<DeviceItem[]>([])
   const [runMode, setRunMode] = useState('dynamic_load')
-  const [directNode, setDirectNode] = useState('')
+  const [loadPolicy, setLoadPolicy] = useState('1:4')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [savedAt, setSavedAt] = useState('')
@@ -41,14 +40,13 @@ export default function Settings() {
 
   const load = useCallback(async () => {
     try {
-      const [cfgRes, devRes] = await Promise.all([api.systemConfig(), api.devices('infer')])
-      const data = cfgRes.data
+      const res = await api.systemConfig()
+      const data = res.data
       if (data) {
         setSnap(data)
         setRunMode(data.config.system.run_mode)
-        setDirectNode(data.config.system.direct_node)
+        setLoadPolicy(data.config.system.load_policy)
       }
-      setNodes(devRes.data?.items ?? [])
     } catch (err) {
       setError(err instanceof Error ? err.message : '读取系统配置失败')
     }
@@ -59,22 +57,30 @@ export default function Settings() {
   }, [load])
 
   const modes = snap?.modes?.length ? snap.modes : FALLBACK_MODES
-  const savedMode = snap?.config.system.run_mode ?? 'dynamic_load'
-  const savedNode = snap?.config.system.direct_node ?? ''
-  const dirty = runMode !== savedMode || directNode !== savedNode
-  const currentModeLabel = modes.find((m) => m.value === savedMode)?.label ?? savedMode
+  const policies =
+    snap?.policies?.length
+      ? snap.policies
+      : Array.from({ length: 10 }, (_, i) => ({
+          value: `1:${i + 1}`,
+          label: `1拖${i + 1}`,
+          desc: `1 台推理机服务 ${i + 1} 台 AOI 设备`,
+        }))
 
-  const onlineNodes = useMemo(() => nodes.filter((n) => n.online), [nodes])
+  const savedMode = snap?.config.system.run_mode ?? 'dynamic_load'
+  const savedPolicy = snap?.config.system.load_policy ?? '1:4'
+  const dirty = runMode !== savedMode || loadPolicy !== savedPolicy
+  const currentModeLabel = modes.find((m) => m.value === savedMode)?.label ?? savedMode
+  const currentPolicyLabel = policies.find((p) => p.value === savedPolicy)?.label ?? savedPolicy
 
   const save = async () => {
     setSaving(true)
     setError('')
     try {
-      const res = await api.updateSystemConfig({ run_mode: runMode, direct_node: directNode })
+      const res = await api.updateSystemConfig({ run_mode: runMode, load_policy: loadPolicy })
       if (res.data) {
         setSnap(res.data)
         setRunMode(res.data.config.system.run_mode)
-        setDirectNode(res.data.config.system.direct_node)
+        setLoadPolicy(res.data.config.system.load_policy)
       }
       setSavedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
     } catch (err) {
@@ -86,7 +92,7 @@ export default function Settings() {
 
   const reset = () => {
     setRunMode(savedMode)
-    setDirectNode(savedNode)
+    setLoadPolicy(savedPolicy)
     setError('')
   }
 
@@ -110,7 +116,9 @@ export default function Settings() {
             系统参数以 JSON 文件持久化保存，修改后立即生效；运行中的推理端与 AOI 客户端无需重启。
           </p>
         </div>
-        <span className="tag neutral">当前生效：{currentModeLabel}</span>
+        <span className="tag neutral">
+          当前生效：{currentModeLabel} · {currentPolicyLabel}
+        </span>
       </div>
 
       <div className="panel">
@@ -119,14 +127,14 @@ export default function Settings() {
             系统参数
           </h3>
           <span className="muted" style={{ fontSize: 12 }}>
-            推理任务调度策略
+            调度策略与资源配置
           </span>
         </div>
 
         <div className="settings-field">
           <div className="settings-field__label">
             运行模式
-            <span className="muted">决定 NG ROI 送检任务如何选择推理端</span>
+            <span className="muted">AOI 推理请求的发起路径</span>
           </div>
 
           <div className="mode-grid" role="radiogroup" aria-label="运行模式">
@@ -158,53 +166,50 @@ export default function Settings() {
               )
             })}
           </div>
+        </div>
 
-          {runMode === 'direct' && (
-            <div className="form-row">
-              <span className="form-row__label">直连推理端</span>
-              <select
-                value={directNode}
-                onChange={(e) => setDirectNode(e.target.value)}
-                aria-label="直连推理端"
-              >
-                <option value="">自动（首个在线推理端）</option>
-                {nodes.map((n) => (
-                  <option key={n.device_id} value={n.device_id}>
-                    {n.device_id}（{n.online ? '在线' : '离线'}）
-                    {n.host ? ` · ${n.host}:${n.port}` : ''}
-                  </option>
-                ))}
-              </select>
-              <span className="muted" style={{ fontSize: 12 }}>
-                {onlineNodes.length
-                  ? `${onlineNodes.length} 台推理端在线`
-                  : '暂无在线推理端，任务将退回本机引擎'}
-              </span>
-            </div>
-          )}
-
-          <div className="settings-actions">
-            <button className="btn btn--primary" onClick={save} disabled={saving || !dirty}>
-              {saving ? '保存中…' : '保存'}
-            </button>
-            <button className="btn" onClick={reset} disabled={!dirty || saving}>
-              重置
-            </button>
-            <span className={dirty ? 'save-hint dirty' : 'save-hint'}>
-              {dirty
-                ? '有未保存的修改'
-                : savedAt
-                  ? `已保存 ${savedAt}`
-                  : '与配置文件一致'}
+        <div className="settings-field settings-field--mt">
+          <div className="settings-field__label">
+            负载策略
+            <span className="muted">1 台推理机服务 N 台 AOI 设备，决定设备管理页的分配结果</span>
+          </div>
+          <div className="policy-row">
+            <select
+              value={loadPolicy}
+              onChange={(e) => setLoadPolicy(e.target.value)}
+              aria-label="负载策略"
+            >
+              {policies.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}（{p.desc}）
+                </option>
+              ))}
+            </select>
+            <span className="muted policy-row__hint">
+              {runMode === 'direct'
+                ? '直连模式下，AOI 直接请求该推理机地址'
+                : '动态负载模式下，主服务按此分配转发推理请求'}
             </span>
           </div>
-          {error && (
-            <div className="form-error">
-              <Icon name="settings" size={13} />
-              {error}
-            </div>
-          )}
         </div>
+
+        <div className="settings-actions">
+          <button className="btn btn--primary" onClick={save} disabled={saving || !dirty}>
+            {saving ? '保存中…' : '保存'}
+          </button>
+          <button className="btn" onClick={reset} disabled={!dirty || saving}>
+            重置
+          </button>
+          <span className={dirty ? 'save-hint dirty' : 'save-hint'}>
+            {dirty ? '有未保存的修改' : savedAt ? `已保存 ${savedAt}` : '与配置文件一致'}
+          </span>
+        </div>
+        {error && (
+          <div className="form-error">
+            <Icon name="settings" size={13} />
+            {error}
+          </div>
+        )}
       </div>
 
       <div className="panel">

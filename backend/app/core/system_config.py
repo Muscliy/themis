@@ -28,22 +28,27 @@ RUN_MODE_DIRECT = "direct"
 RUN_MODES: dict[str, dict[str, str]] = {
     RUN_MODE_DYNAMIC: {
         "label": "动态负载",
-        "desc": "按推理机实时负载（队列长度 / GPU 占用）分配任务，支持多机横向扩展与故障避让。",
-        "detail": "适合多产线并发、多台推理机的生产环境。",
+        "desc": "AOI 的推理请求先发给主服务，由主服务按「负载策略」转发到对应的推理机。",
+        "detail": "主服务统一排队、调度与结果回传，AOI 只需知道主服务地址。",
     },
     RUN_MODE_DIRECT: {
         "label": "直连",
-        "desc": "任务直接下发到指定推理端，不做负载均衡与排队，链路最短。",
-        "detail": "适合单机部署、联调排障或产线固定绑定的场景。",
+        "desc": "AOI 的推理请求直接发往「负载策略」分配给它的推理机，不经过主服务转发。",
+        "detail": "链路最短、时延最低；分配结果由主服务的策略管理器下发。",
     },
 }
 
+# 负载策略：1 台推理机服务 N 台 AOI 设备
+LOAD_POLICY_MAX = 10
+LOAD_POLICIES: list[str] = [f"1:{n}" for n in range(1, LOAD_POLICY_MAX + 1)]
+DEFAULT_LOAD_POLICY = "1:4"
+
 DEFAULT_CONFIG: dict[str, Any] = {
-    "version": 1,
+    "version": 2,
     "system": {
         "run_mode": RUN_MODE_DYNAMIC,
-        # 直连模式下固定的推理端（device_id）；空 = 自动使用首个在线推理端
-        "direct_node": "",
+        # 1 台推理机服务 N 台 AOI 设备，形如 "1:4"
+        "load_policy": DEFAULT_LOAD_POLICY,
     },
 }
 
@@ -71,13 +76,29 @@ def _merge(defaults: Any, loaded: Any) -> Any:
     return out
 
 
+def policy_label(policy: str) -> str:
+    """把 "1:4" 转成展示文案 "1拖4"。"""
+    if ":" in policy:
+        return "1拖" + policy.split(":")[-1]
+    return policy
+
+
+def policy_capacity(policy: str) -> int:
+    """单台推理机可承载的 AOI 数量。"""
+    try:
+        n = int(str(policy).split(":")[-1])
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(n, LOAD_POLICY_MAX))
+
+
 def _normalize(cfg: dict[str, Any]) -> dict[str, Any]:
     """修正非法值，保证返回的配置总是可用的。"""
     system = cfg.setdefault("system", {})
     if system.get("run_mode") not in RUN_MODES:
         system["run_mode"] = RUN_MODE_DYNAMIC
-    node = system.get("direct_node")
-    system["direct_node"] = node.strip() if isinstance(node, str) else ""
+    if system.get("load_policy") not in LOAD_POLICIES:
+        system["load_policy"] = DEFAULT_LOAD_POLICY
     return cfg
 
 
@@ -113,6 +134,7 @@ def save_config(patch: dict[str, Any]) -> dict[str, Any]:
             else:
                 cfg[key] = value
         cfg = _normalize(cfg)
+        cfg["version"] = DEFAULT_CONFIG["version"]
         cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
 
         path = config_path()
@@ -126,6 +148,11 @@ def save_config(patch: dict[str, Any]) -> dict[str, Any]:
 def get_run_mode() -> str:
     """当前运行模式（供推理调度等模块读取）。"""
     return load_config()["system"]["run_mode"]
+
+
+def get_load_policy() -> str:
+    """当前负载策略（1 台推理机服务 N 台 AOI），供策略管理器读取。"""
+    return load_config()["system"]["load_policy"]
 
 
 def snapshot() -> dict[str, Any]:
@@ -142,5 +169,13 @@ def snapshot() -> dict[str, Any]:
         "exists": path.exists(),
         "updated_at": cfg.get("updated_at") or updated_at,
         "modes": [{"value": k, **v} for k, v in RUN_MODES.items()],
+        "policies": [
+            {
+                "value": p,
+                "label": policy_label(p),
+                "desc": f"1 台推理机服务 {policy_capacity(p)} 台 AOI 设备",
+            }
+            for p in LOAD_POLICIES
+        ],
         "defaults": deepcopy(DEFAULT_CONFIG),
     }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type DeviceItem, type DeviceList } from '../api/client'
+import Icon from '../components/Icon'
+import { api, type DeviceItem, type DeviceList, type LoadBalanceState } from '../api/client'
 
 const REFRESH_MS = 10_000
 
@@ -64,20 +65,90 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
   )
 }
 
+/** 负载管理：每台在线推理机 → 分到它名下的在线 AOI 设备 */
+function LoadPanel({ state }: { state: LoadBalanceState | null }) {
+  if (!state) return <div className="empty-hint">加载中…</div>
+
+  return (
+    <>
+      <div className="load-summary">
+        <span className="tag">{state.policy_label} 策略</span>
+        <span className="muted">
+          在线 AOI {state.aoi_online} 台 · 在线推理机 {state.infer_online} 台 · 单机容量{' '}
+          {state.capacity} 台
+        </span>
+        <span className="muted load-summary__right">
+          分配版本 v{state.revision}
+          {state.updated_at ? ` · ${state.updated_at.replace('T', ' ')}` : ''}
+        </span>
+      </div>
+
+      {state.nodes.length ? (
+        <div className="load-grid">
+          {state.nodes.map((node) => (
+            <div className="load-node" key={node.device_id}>
+              <div className="load-node__head">
+                <span className="status-dot online" />
+                <span className="mono load-node__name">{node.device_id}</span>
+                <span className={node.load >= node.capacity ? 'load-count full' : 'load-count'}>
+                  {node.load}/{node.capacity}
+                </span>
+              </div>
+              <div className="mono load-node__endpoint">{node.endpoint || '-'}</div>
+              <div className="load-bar">
+                <span
+                  className="load-bar__fill"
+                  style={{ width: `${Math.min(100, (node.load / node.capacity) * 100)}%` }}
+                />
+              </div>
+              <div className="load-slots">
+                {node.assigned.map((a) => (
+                  <span className="load-slot" key={a.device_id} title={`${a.device_id} · ${a.endpoint}`}>
+                    {a.device_id}
+                  </span>
+                ))}
+                {Array.from({ length: Math.max(0, node.capacity - node.load) }).map((_, i) => (
+                  <span className="load-slot empty" key={`free-${i}`}>
+                    空闲
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-hint">暂无在线推理机，AOI 无法分配</div>
+      )}
+
+      {state.unassigned.length > 0 && (
+        <div className="load-warn">
+          <Icon name="devices" size={14} />
+          <span>
+            有 {state.unassigned.length} 台 AOI 未分配（推理机容量不足）：
+            {state.unassigned.map((u) => u.device_id).join('、')}
+          </span>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function Devices() {
   const [aoi, setAoi] = useState<DeviceList | null>(null)
   const [infer, setInfer] = useState<DeviceList | null>(null)
+  const [load, setLoad] = useState<LoadBalanceState | null>(null)
 
-  const load = useCallback(() => {
+  const refresh = useCallback(() => {
     api.devices('aoi').then((r) => setAoi(r.data ?? null))
     api.devices('infer').then((r) => setInfer(r.data ?? null))
+    api.loadBalance().then((r) => setLoad(r.data ?? null))
   }, [])
 
   useEffect(() => {
-    load()
-    const timer = window.setInterval(load, REFRESH_MS)
+    refresh()
+    const timer = window.setInterval(refresh, REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [refresh])
 
   const offlineAfter = aoi?.offline_after ?? infer?.offline_after ?? 90
 
@@ -88,6 +159,18 @@ export default function Devices() {
         <p className="page__desc">
           已接入的 AOI 客户端与 Infer 推理端；连续 {offlineAfter} 秒无心跳判定为离线，收到心跳或重新注册即恢复在线。
         </p>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <h3 className="panel__title" style={{ margin: 0 }}>
+            负载管理
+          </h3>
+          <span className="muted" style={{ fontSize: 12 }}>
+            按「系统设置 · 负载策略」动态分配，每 10 秒刷新
+          </span>
+        </div>
+        <LoadPanel state={load} />
       </div>
 
       <div className="panel">

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.schemas.common import ApiResponse, ok
 from app.services import devices as device_service
+from app.services import load_balance
 
 router = APIRouter()
 
@@ -85,3 +86,20 @@ async def list_devices(
 ) -> ApiResponse:
     data = await device_service.list_devices(db, kind)
     return ok(data=data)
+
+
+# ---------- 负载管理（策略管理器） ----------
+
+
+@router.get("/load-balance", response_model=ApiResponse, summary="推理机负载分配状态")
+async def load_balance_state(db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    """按「负载策略」把在线 AOI 分配到在线推理机，返回当前分配结果。"""
+    return ok(data=await load_balance.get_state(db))
+
+
+@router.get("/aoi/{device_id}/infer-node", response_model=ApiResponse, summary="查询 AOI 的推理机")
+async def aoi_infer_node(
+    device_id: str, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """给 AOI 客户端用：直连模式下知道自己该把推理请求发到哪台推理机。"""
+    return ok(data=await load_balance.resolve_node(db, device_id))

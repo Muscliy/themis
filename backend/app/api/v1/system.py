@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.core import system_config
 from app.schemas.common import ApiResponse, ok
+from app.services import load_balance
 
 router = APIRouter()
 
@@ -15,7 +16,7 @@ class SystemConfigPatch(BaseModel):
     """系统参数更新（字段均可选，只更新传入项）。"""
 
     run_mode: str | None = Field(None, description="运行模式：dynamic_load / direct")
-    direct_node: str | None = Field(None, description="直连模式下的推理端 device_id，空=自动")
+    load_policy: str | None = Field(None, description="负载策略：1 台推理机服务 N 台 AOI，形如 1:4")
 
 
 class SystemConfigPatchBody(BaseModel):
@@ -40,10 +41,13 @@ async def update_system_config(payload: SystemConfigPatchBody) -> ApiResponse:
             status_code=400,
             detail=f"未知运行模式：{patch['run_mode']}（可选 {', '.join(system_config.RUN_MODES)}）",
         )
-    if "direct_node" in patch and patch["run_mode"] is None:
-        # 单独改直连目标时，模式必须已是直连
-        if system_config.get_run_mode() != system_config.RUN_MODE_DIRECT:
-            raise HTTPException(status_code=400, detail="仅在直连模式下可设置直连目标")
+    if "load_policy" in patch and patch["load_policy"] not in system_config.LOAD_POLICIES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"未知负载策略：{patch['load_policy']}（可选 1:1 ~ 1:{system_config.LOAD_POLICY_MAX}）",
+        )
 
     system_config.save_config({"system": patch})
+    # 策略管理器同步更新：清空旧分配，下次查询按新策略重排
+    load_balance.manager.on_config_changed(patch.get("load_policy"))
     return ok(data=system_config.snapshot(), message="系统参数已保存")

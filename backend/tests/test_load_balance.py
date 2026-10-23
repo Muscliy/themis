@@ -1,0 +1,74 @@
+"""负载分配纯函数 plan() 的单测。"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timedelta
+
+from app.services.load_balance import MANUAL, plan
+
+INFER = [f"mis-infer-{i:02d}" for i in range(1, 8)]
+AOI = [f"mis-aoi-{i:02d}" for i in range(1, 11)]
+
+
+def _loads(assign: dict[str, str]) -> dict[str, int]:
+    return dict(sorted(Counter(assign.values()).items()))
+
+
+def test_balanced_spread_for_new_devices():
+    """5 台 AOI 先来，再 +5 台，应该均衡摊开，而不是都堆到一台。"""
+    r1 = plan(aoi_ids=AOI[:5], infer_ids=INFER, capacity=4)
+    r2 = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4, sticky=r1["assign"])
+    loads = _loads(r2["assign"])
+    assert len(r2["unassigned"]) == 0
+    assert max(loads.values()) - min(loads.values()) <= 1  # 均衡
+
+
+def test_rebalance_fixes_historical_imbalance():
+    """历史把 10 台全钉在一台（旧 bug 落库结果），应被温和重排。"""
+    bad = {a: "mis-infer-01" for a in AOI}
+    r = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4, sticky=bad)
+    loads = _loads(r["assign"])
+    assert max(loads.values()) <= 2  # 不再 5/6 台挤一台
+    assert max(loads.values()) - min(loads.values()) <= 1
+
+
+def test_capacity_limits_and_unassigned():
+    """1 拖 1、3 台 AOI、2 台推理机 → 2 台分配，1 台未分配。"""
+    r = plan(aoi_ids=AOI[:3], infer_ids=INFER[:2], capacity=1)
+    assert len(r["assign"]) == 2
+    assert len(r["unassigned"]) == 1
+
+
+def test_manual_binding_has_priority_and_can_exceed_capacity():
+    """手动绑定优先级最高，且超容量也允许。"""
+    manual = {AOI[0]: "mis-infer-07", AOI[1]: "mis-infer-07", AOI[2]: "mis-infer-07"}
+    r = plan(aoi_ids=AOI[:5], infer_ids=INFER, capacity=1, manual=manual)
+    assert r["source"][AOI[0]] == MANUAL
+    assert r["assign"][AOI[0]] == "mis-infer-07"
+    assert sum(1 for v in r["assign"].values() if v == "mis-infer-07") == 3
+
+
+def test_manual_binding_to_offline_node_degrades():
+    """手动指向离线推理机 → 降级，由动态临时承接，绑定目标仍保留。"""
+    r = plan(aoi_ids=AOI[:3], infer_ids=INFER, capacity=4, manual={AOI[0]: "mis-infer-99"})
+    assert AOI[0] in r["degraded"]
+    assert r["assign"].get(AOI[0]) in INFER  # 有临时承接
+
+
+def test_no_move_within_cooldown():
+    """冷却窗口内的设备不会被迁移（防抖）。"""
+    bad = {a: "mis-infer-01" for a in AOI}
+    now = datetime.now()
+    last_moved = {a: now for a in AOI}  # 全部刚移动过
+    r = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4, sticky=bad, last_moved=last_moved, now=now)
+    assert r["moves"] == []  # 冷却内不迁
+
+
+def test_revision_is_stable_across_equivalent_plans():
+    """等价分配的 revision 应一致（前端判重）。"""
+    from app.services.load_balance import _revision
+
+    a = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4)
+    b = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4)
+    assert _revision(a["assign"], a["source"]) == _revision(b["assign"], b["source"])

@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from app.core import system_config
 from app.schemas.common import ApiResponse, ok
-from app.services import load_balance
 
 router = APIRouter()
 
@@ -48,6 +47,5 @@ async def update_system_config(payload: SystemConfigPatchBody) -> ApiResponse:
         )
 
     system_config.save_config({"system": patch})
-    # 策略管理器同步更新：清空旧分配，下次查询按新策略重排
-    load_balance.manager.on_config_changed(patch.get("load_policy"))
+    # 负载策略变化会在下一次 /devices/load-balance 查询时自然生效（配置落盘，读最新值）
     return ok(data=system_config.snapshot(), message="系统参数已保存")

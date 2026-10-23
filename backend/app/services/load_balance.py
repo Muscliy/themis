@@ -1,165 +1,291 @@
-"""负载策略管理器：把在线 AOI 设备分配到在线推理机。
+"""负载分配服务：把在线 AOI 设备分配到在线推理机。
 
-职责
-----
-- 读取系统配置中的「负载策略」（`1:4` = 1 台推理机服务 4 台 AOI），按容量把
-  AOI 设备分组挂到推理机上；
-- **只依赖负载策略**，与运行模式（动态负载 / 直连）无关：运行模式只决定 AOI 把
-  推理请求发给主服务还是直接发给推理机；
-- 系统设置更新后由 `on_config_changed()` 同步失效并重算；
-- 分配是 sticky 的：AOI 重启、新增设备、心跳抖动都不会打乱已有分配，只有拓扑
-  或策略变化时才迁移，避免推理机频繁换模型；
-- 所有状态在进程内维护，重启后按当前拓扑重新计算。
+两条互不冲突的来源，优先级从高到低：
+
+1. **手动绑定**（source=manual）：用户在「负载管理」里手动指定某台 AOI 固定由
+   某台推理机服务，优先级最高，均衡器永不迁移；目标推理机离线时保留绑定、临时
+   降级由动态承接，恢复后自动回到绑定机器。
+2. **动态分配**（source=dynamic）：按「负载策略」（1 台推理机服务 N 台 AOI）计算，
+   目标是尽量均衡且不超容量。分配结果**落库**作为 sticky 记忆：重启、心跳恢复、
+   多 worker 之间，设备都不会被重新分配到别处。
 
 分配算法
 --------
-1. 收集在线 AOI、在线推理机，按 device_id 排序（保证结果确定）；
-2. 保留仍然有效的历史分配（AOI 与推理机都还在线，且推理机未超额）；
-3. 推理机超容量时，多出的 AOI（按 device_id 倒序）先释放；
-4. 未分配的 AOI 依次挂到「负载最小且未满」的推理机上，平局按 device_id；
-5. 没有可用容量时进入 `unassigned`，由前端提示扩推理机或调大策略。
+1. 手动绑定优先落位（计入容量，即使超容量也允许）；
+2. 动态设备先复用落库的历史分配（目标在线且有余量），保证 sticky；
+3. 新设备/被释放的设备挂到「负载最小且未满」的节点（零迁移成本）；
+4. 历史不平衡会触发**温和重排**：某节点负载与最闲节点差 ≥ 阈值才迁移，且同一台
+   AOI 在冷却窗口内不重复迁移，避免抖动导致推理机频繁换模型；
+5. 放不下的进 `unassigned`，由前端提示扩机器或调大策略。
 """
 
 from __future__ import annotations
 
-import threading
+import zlib
+from collections import Counter
 from datetime import datetime
-from typing import Iterable
+from typing import Any, Iterable
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import system_config
+from app.models.device import Device
+from app.models.load_assignment import LoadAssignment
+
+# 重排阈值：节点负载与最闲节点差 ≥ 该值才迁移
+REBALANCE_THRESHOLD = 2
+# 冷却窗口：同一台 AOI 在该秒数内不重复迁移
+MOVE_COOLDOWN_SEC = 60
+
+MANUAL = "manual"
+DYNAMIC = "dynamic"
 
 
-class LoadPolicyManager:
-    """推理机分配策略管理器（进程内单例）。"""
+# ---------------------------------------------------------------------------
+# 纯函数：分配核心（便于单测）
+# ---------------------------------------------------------------------------
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._policy: str = ""
-        self._assign: dict[str, str] = {}  # aoi device_id → infer device_id
-        self._revision = 0
-        self._changed_at: str | None = None
+def plan(
+    *,
+    aoi_ids: Iterable[str],
+    infer_ids: Iterable[str],
+    capacity: int,
+    manual: dict[str, str] | None = None,
+    sticky: dict[str, str] | None = None,
+    last_moved: dict[str, datetime] | None = None,
+    threshold: int = REBALANCE_THRESHOLD,
+    cooldown: int = MOVE_COOLDOWN_SEC,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """计算分配结果，返回：
 
-    # ---------- 策略同步 ----------
+    - ``assign``: aoi → infer
+    - ``source``: aoi → manual | dynamic
+    - ``degraded``: 手动绑定但目标推理机离线的 aoi（临时由动态承接）
+    - ``unassigned``: 放不下的 aoi
+    - ``moves``: 本次迁移 [(aoi, from_infer, to_infer)]
+    """
+    now = now or datetime.now()
+    manual = manual or {}
+    sticky = sticky or {}
+    last_moved = last_moved or {}
 
-    def on_config_changed(self, policy: str | None = None) -> None:
-        """系统设置更新后调用，下次读取时按新策略重算。
+    aoi_set = set(aoi_ids)
+    infer_set = set(infer_ids)
+    infer_list = sorted(infer_set)
 
-        只有「负载策略」变化才需要重排；仅切换运行模式时保留已有分配，
-        避免无谓地让推理机换模型。
-        """
-        with self._lock:
-            target = policy or system_config.get_load_policy()
-            if target == self._policy:
-                return  # 策略没变：保留现有分配
-            self._policy = ""
-            self._assign = {}
-            # revision / changed_at 由下一次 assign() 按实际结果更新
+    assign: dict[str, str] = {}
+    source: dict[str, str] = {}
+    degraded: list[str] = []
+    load: Counter[str] = Counter()
 
-    # ---------- 核心分配 ----------
+    # 1) 手动绑定优先（最高优先级）
+    for aoi in sorted(aoi_set):
+        target = manual.get(aoi)
+        if not target:
+            continue
+        if target in infer_set:
+            assign[aoi] = target
+            source[aoi] = MANUAL
+            load[target] += 1
+        else:
+            degraded.append(aoi)  # 目标离线 → 交给动态临时承接
 
-    def _plan(
-        self, policy: str, aoi_ids: list[str], infer_ids: list[str]
-    ) -> dict[str, str]:
-        """纯函数式重排：返回 aoi → infer 的映射。调用方需持有锁。"""
-        capacity = system_config.policy_capacity(policy)
-        aoi_set = set(aoi_ids)
-        infer_set = set(infer_ids)
+    # 动态池 = 在线 AOI 中未被手动固定落位的（含降级的手动设备）
+    dynamic_pool = sorted(aoi_set - set(assign))
+    remaining_cap = {n: capacity - load[n] for n in infer_list}
 
-        # 1) 保留仍有效的历史分配
-        keep = {
-            aoi: node
-            for aoi, node in self._assign.items()
-            if aoi in aoi_set and node in infer_set
-        }
+    # 2) sticky：复用落库的动态历史分配（目标在线且有余量）
+    keep: dict[str, str] = {}
+    for aoi in dynamic_pool:
+        n = sticky.get(aoi)
+        if n in infer_set and remaining_cap.get(n, 0) > 0:
+            keep[aoi] = n
+            remaining_cap[n] -= 1
+            load[n] += 1
+            source[aoi] = DYNAMIC
 
-        # 2) 推理机超容量（例如策略从 1:8 改成 1:2）时释放多出来的
-        load: dict[str, int] = {n: 0 for n in infer_ids}
-        for node in keep.values():
-            load[node] += 1
-        for node in infer_ids:
-            if load[node] <= capacity:
-                continue
-            # 同一推理机上按 device_id 倒序释放，保留编号靠前的
-            members = sorted([a for a, n in keep.items() if n == node], reverse=True)
-            for aoi in members[: load[node] - capacity]:
-                keep.pop(aoi, None)
-                load[node] -= 1
+    # 3) 未落位设备挂到负载最小且未满的节点（新设备零迁移成本）
+    for aoi in dynamic_pool:
+        if aoi in keep:
+            continue
+        candidates = [n for n in infer_list if remaining_cap[n] > 0]
+        if not candidates:
+            break
+        n = min(candidates, key=lambda x: (load[x], x))
+        keep[aoi] = n
+        remaining_cap[n] -= 1
+        load[n] += 1
+        source[aoi] = DYNAMIC
 
-        # 3) 未分配的 AOI 依次挂到负载最小的推理机
-        for aoi in sorted(aoi_set - set(keep)):
-            candidates = [n for n in infer_ids if load[n] < capacity]
-            if not candidates:
-                break
-            node = min(candidates, key=lambda n: (load[n], n))
-            keep[aoi] = node
-            load[node] += 1
+    unassigned = [a for a in dynamic_pool if a not in keep]
 
-        return keep
+    # 4) 温和重排：把过载节点的设备迁到最闲节点（阈值 + 冷却）
+    moves: list[tuple[str, str, str]] = []
+    guard = 0
+    while guard < len(dynamic_pool) * 2 + 16:
+        guard += 1
+        occupied = [n for n in infer_list if load[n] > 0]
+        idle = [n for n in infer_list if remaining_cap[n] > 0]
+        if not occupied or not idle:
+            break
+        most = max(occupied, key=lambda n: (load[n], n))
+        least = min(idle, key=lambda n: (load[n], n))
+        if load[most] - load[least] < threshold:
+            break  # 已足够均衡
+        # 从过载节点挑一台可迁移的动态设备：冷却窗口内的不迁，优先最久未迁移者
+        candidates = [
+            a
+            for a, n in keep.items()
+            if n == most
+            and source.get(a) == DYNAMIC
+            and (now - last_moved.get(a, datetime.min)).total_seconds() >= cooldown
+        ]
+        if not candidates:
+            break
+        aoi = min(candidates, key=lambda a: last_moved.get(a, datetime.min))
+        keep[aoi] = least
+        load[most] -= 1
+        remaining_cap[most] += 1
+        load[least] += 1
+        remaining_cap[least] -= 1
+        moves.append((aoi, most, least))
 
-    def assign(
-        self, policy: str, aoi_ids: Iterable[str], infer_ids: Iterable[str]
-    ) -> dict[str, str]:
-        """按策略重算并缓存分配结果。"""
-        aoi_list = sorted(set(aoi_ids))
-        infer_list = sorted(set(infer_ids))
-        with self._lock:
-            if policy != self._policy:
-                # 策略变更：上一版分配的容量假设已失效，整体重排
-                self._assign = {}
-            new_assign = self._plan(policy, aoi_list, infer_list)
-            if policy != self._policy or new_assign != self._assign:
-                self._revision += 1
-                self._changed_at = datetime.now().isoformat(timespec="seconds")
-            self._policy = policy
-            self._assign = new_assign
-            return dict(new_assign)
-
-    # ---------- 查询 ----------
-
-    @property
-    def revision(self) -> int:
-        return self._revision
-
-    @property
-    def changed_at(self) -> str | None:
-        return self._changed_at
-
-    def current(self) -> dict[str, str]:
-        with self._lock:
-            return dict(self._assign)
+    assign.update(keep)
+    return {
+        "assign": assign,
+        "source": source,
+        "degraded": degraded,
+        "unassigned": unassigned,
+        "moves": moves,
+    }
 
 
-manager = LoadPolicyManager()
+def _revision(assign: dict[str, str], source: dict[str, str]) -> int:
+    """用分配结果算一个稳定哈希，作为前端轮询判重用的 revision（跨进程稳定）。"""
+    key = "|".join(sorted(f"{a}:{source.get(a, '')}:{assign.get(a, '')}" for a in assign))
+    return zlib.crc32(key.encode("utf-8"))
 
 
-async def get_state(db) -> dict:
-    """读取设备表 → 按当前策略分配 → 返回「负载管理」展示所需结构。"""
+# ---------------------------------------------------------------------------
+# 数据库读写
+# ---------------------------------------------------------------------------
+
+async def _load_manual(db: AsyncSession) -> tuple[dict[str, str], dict[str, str]]:
+    rows = (await db.scalars(select(LoadAssignment))).all()
+    manual = {r.aoi_device_id: r.infer_device_id for r in rows if r.source == MANUAL}
+    notes = {r.aoi_device_id: r.note for r in rows if r.source == MANUAL}
+    return manual, notes
+
+
+async def _load_sticky(db: AsyncSession) -> dict[str, tuple[str, datetime]]:
+    rows = (
+        await db.scalars(select(LoadAssignment).where(LoadAssignment.source == DYNAMIC))
+    ).all()
+    return {r.aoi_device_id: (r.infer_device_id, r.updated_at) for r in rows}
+
+
+async def _persist_dynamic(
+    db: AsyncSession, assign: dict[str, str], source: dict[str, str]
+) -> bool:
+    """把动态分配落库：新分配或发生迁移才写，历史行保留作 sticky。返回是否有变化。"""
+    rows = (
+        await db.scalars(select(LoadAssignment).where(LoadAssignment.source == DYNAMIC))
+    ).all()
+    existing = {r.aoi_device_id: r for r in rows}
+    now = datetime.now()
+    changed = False
+    for aoi, infer in assign.items():
+        if source.get(aoi) != DYNAMIC:
+            continue
+        row = existing.get(aoi)
+        if row is None:
+            db.add(
+                LoadAssignment(
+                    aoi_device_id=aoi,
+                    infer_device_id=infer,
+                    source=DYNAMIC,
+                    assigned_at=now,
+                    updated_at=now,
+                )
+            )
+            changed = True
+        elif row.infer_device_id != infer:
+            row.infer_device_id = infer
+            row.updated_at = now
+            changed = True
+    await db.commit()
+    return changed
+
+
+async def _devices(db: AsyncSession, kind: str) -> list[dict]:
     from app.services import devices as device_service
 
-    aoi = (await device_service.list_devices(db, "aoi"))["items"]
-    infer = (await device_service.list_devices(db, "infer"))["items"]
+    return (await device_service.list_devices(db, kind))["items"]
 
-    policy = system_config.get_load_policy()
-    capacity = system_config.policy_capacity(policy)
+
+# ---------------------------------------------------------------------------
+# 查询入口
+# ---------------------------------------------------------------------------
+
+async def compute(db: AsyncSession) -> dict[str, Any]:
+    """读取设备 + 配置 → 计算并落库 → 返回结构化的分配状态。"""
+    aoi = await _devices(db, "aoi")
+    infer = await _devices(db, "infer")
     online_aoi = [d for d in aoi if d["online"]]
     online_infer = [d for d in infer if d["online"]]
 
-    assign = manager.assign(
-        policy, [d["device_id"] for d in online_aoi], [d["device_id"] for d in online_infer]
+    policy = system_config.get_load_policy()
+    capacity = system_config.policy_capacity(policy)
+
+    manual, notes = await _load_manual(db)
+    sticky_raw = await _load_sticky(db)
+    sticky = {a: n for a, (n, _) in sticky_raw.items()}
+    last_moved = {a: t for a, (_, t) in sticky_raw.items()}
+
+    result = plan(
+        aoi_ids=[d["device_id"] for d in online_aoi],
+        infer_ids=[d["device_id"] for d in online_infer],
+        capacity=capacity,
+        manual=manual,
+        sticky=sticky,
+        last_moved=last_moved,
     )
 
-    def aoi_item(d: dict) -> dict:
-        return {
-            "device_id": d["device_id"],
-            "name": d["name"],
-            "online": d["online"],
-            "endpoint": f"{d['host']}:{d['port']}" if d["host"] else "",
-        }
+    changed = await _persist_dynamic(db, result["assign"], result["source"])
 
-    by_id = {d["device_id"]: d for d in online_aoi}
+    # updated_at 只在分配确实变化时推进，避免页面显示「一直在变」的误导
+    if changed:
+        updated_at = datetime.now().isoformat(timespec="seconds")
+    elif sticky_raw:
+        updated_at = max(t for _, t in sticky_raw.values()).isoformat(timespec="seconds")
+    else:
+        updated_at = None
+
+    aoi_by_id = {d["device_id"]: d for d in online_aoi}
+
+    def aoi_item(device_id: str) -> dict:
+        d = aoi_by_id.get(device_id)
+        is_degraded = device_id in result["degraded"]
+        src = MANUAL if is_degraded else result["source"].get(device_id, DYNAMIC)
+        item = {
+            "device_id": device_id,
+            "name": (d or {}).get("name", device_id),
+            "online": bool(d),
+            "endpoint": f"{d['host']}:{d['port']}" if d and d["host"] else "",
+            "source": src,
+            "degraded": is_degraded,
+            "infer_device_id": result["assign"].get(device_id, ""),
+        }
+        if src == MANUAL:
+            item["binding"] = manual.get(device_id, "")
+            item["note"] = notes.get(device_id, "")
+        return item
+
     nodes = []
     for node in online_infer:
-        members = sorted([a for a, n in assign.items() if n == node["device_id"]])
+        members = sorted(a for a, n in result["assign"].items() if n == node["device_id"])
         nodes.append(
             {
                 "device_id": node["device_id"],
@@ -168,30 +294,41 @@ async def get_state(db) -> dict:
                 "version": node["version"],
                 "capacity": capacity,
                 "load": len(members),
-                "assigned": [aoi_item(by_id[m]) for m in members if m in by_id],
+                "manual_count": sum(
+                    1 for a in members if result["source"].get(a) == MANUAL
+                ),
+                "assigned": [aoi_item(a) for a in members],
             }
         )
     nodes.sort(key=lambda n: n["device_id"])
 
-    unassigned = [aoi_item(by_id[a]) for a in sorted(set(by_id) - set(assign))]
+    unassigned = [aoi_item(a) for a in result["unassigned"]]
+    degraded_view = [aoi_item(a) for a in result["degraded"] if a in result["assign"]]
 
     return {
         "policy": policy,
         "policy_label": system_config.policy_label(policy),
         "capacity": capacity,
         "run_mode": system_config.get_run_mode(),
-        "revision": manager.revision,
-        "updated_at": manager.changed_at,
+        "revision": _revision(result["assign"], result["source"]),
+        "updated_at": updated_at,
         "nodes": nodes,
         "unassigned": unassigned,
+        "degraded": degraded_view,
         "aoi_online": len(online_aoi),
         "infer_online": len(online_infer),
+        "moves": result["moves"],
     }
 
 
-async def resolve_node(db, aoi_device_id: str) -> dict:
-    """查询某台 AOI 当前被分配到哪台推理机（供 AOI 直连模式使用）。"""
-    state = await get_state(db)
+async def get_state(db: AsyncSession) -> dict:
+    """负载分配全貌（供「负载管理」页）。"""
+    return await compute(db)
+
+
+async def resolve_node(db: AsyncSession, aoi_device_id: str) -> dict:
+    """查询某台 AOI 当前由哪台推理机服务（供 AOI 直连模式使用）。"""
+    state = await compute(db)
     for node in state["nodes"]:
         for aoi in node["assigned"]:
             if aoi["device_id"] == aoi_device_id:
@@ -200,6 +337,8 @@ async def resolve_node(db, aoi_device_id: str) -> dict:
                     "assigned": True,
                     "infer_device_id": node["device_id"],
                     "endpoint": node["endpoint"],
+                    "source": aoi["source"],
+                    "degraded": aoi["degraded"],
                     "policy": state["policy"],
                     "run_mode": state["run_mode"],
                 }
@@ -208,6 +347,77 @@ async def resolve_node(db, aoi_device_id: str) -> dict:
         "assigned": False,
         "infer_device_id": "",
         "endpoint": "",
+        "source": "",
+        "degraded": False,
         "policy": state["policy"],
         "run_mode": state["run_mode"],
     }
+
+
+# ---------------------------------------------------------------------------
+# 手动绑定 CRUD
+# ---------------------------------------------------------------------------
+
+async def list_bindings(db: AsyncSession) -> list[dict]:
+    rows = (
+        await db.scalars(select(LoadAssignment).where(LoadAssignment.source == MANUAL))
+    ).all()
+    return [
+        {
+            "aoi_device_id": r.aoi_device_id,
+            "infer_device_id": r.infer_device_id,
+            "note": r.note,
+            "assigned_at": r.assigned_at.isoformat(timespec="seconds"),
+            "updated_at": r.updated_at.isoformat(timespec="seconds"),
+        }
+        for r in rows
+    ]
+
+
+async def set_binding(
+    db: AsyncSession, aoi_device_id: str, infer_device_id: str, note: str = ""
+) -> dict:
+    aoi = await db.scalar(select(Device).where(Device.device_id == aoi_device_id))
+    if aoi is None or aoi.kind != "aoi":
+        raise ValueError(f"AOI 设备不存在：{aoi_device_id}")
+    target = await db.scalar(select(Device).where(Device.device_id == infer_device_id))
+    if target is None or target.kind != "infer":
+        raise ValueError(f"推理机不存在：{infer_device_id}")
+
+    now = datetime.now()
+    row = await db.get(LoadAssignment, aoi_device_id)
+    if row is None:
+        row = LoadAssignment(
+            aoi_device_id=aoi_device_id,
+            infer_device_id=infer_device_id,
+            source=MANUAL,
+            note=note,
+            assigned_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+    else:
+        row.source = MANUAL
+        row.infer_device_id = infer_device_id
+        row.note = note
+        row.updated_at = now
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "aoi_device_id": row.aoi_device_id,
+        "infer_device_id": row.infer_device_id,
+        "source": row.source,
+        "note": row.note,
+        "updated_at": row.updated_at.isoformat(timespec="seconds"),
+    }
+
+
+async def remove_binding(db: AsyncSession, aoi_device_id: str) -> bool:
+    row = await db.get(LoadAssignment, aoi_device_id)
+    if row is None or row.source != MANUAL:
+        return False
+    await db.execute(
+        delete(LoadAssignment).where(LoadAssignment.aoi_device_id == aoi_device_id)
+    )
+    await db.commit()
+    return True

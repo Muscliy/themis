@@ -97,6 +97,49 @@ async def load_balance_state(db: AsyncSession = Depends(get_db)) -> ApiResponse:
     return ok(data=await load_balance.get_state(db))
 
 
+class BindingIn(BaseModel):
+    """手动绑定请求体：把某台 AOI 固定到某台推理机。"""
+
+    infer_device_id: str = Field(..., min_length=1, max_length=64, description="目标推理机 device_id")
+    note: str = Field("", max_length=256, description="备注（可选）")
+
+
+@router.get("/load-balance/bindings", response_model=ApiResponse, summary="手动绑定列表")
+async def list_bindings(db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    return ok(data=await load_balance.list_bindings(db))
+
+
+@router.put(
+    "/load-balance/bindings/{aoi_device_id}",
+    response_model=ApiResponse,
+    summary="手动指定 AOI 的推理机",
+)
+async def set_binding(
+    aoi_device_id: str,
+    payload: BindingIn,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse:
+    try:
+        data = await load_balance.set_binding(db, aoi_device_id, payload.infer_device_id, payload.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="手动指定已生效")
+
+
+@router.delete(
+    "/load-balance/bindings/{aoi_device_id}",
+    response_model=ApiResponse,
+    summary="解除手动指定",
+)
+async def remove_binding(
+    aoi_device_id: str, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    removed = await load_balance.remove_binding(db, aoi_device_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="该 AOI 没有手动指定")
+    return ok(data={"aoi_device_id": aoi_device_id}, message="已解除手动指定")
+
+
 @router.get("/aoi/{device_id}/infer-node", response_model=ApiResponse, summary="查询 AOI 的推理机")
 async def aoi_infer_node(
     device_id: str, db: AsyncSession = Depends(get_db)

@@ -2010,8 +2010,8 @@ a {
   margin-left: auto;
 }
 
-/* 推理机离线：红色状态点 + 红色字 */
-.status-dot.offline {
+/* 负载管理里的推理机离线：红色状态点（设备表格里的离线点保持灰色） */
+.load-node .status-dot.offline {
   background: var(--danger);
   box-shadow: 0 0 0 3px rgba(163, 45, 45, 0.12);
 }
@@ -2036,4 +2036,14 @@ a {
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-tertiary);
+}
+
+/* 直连模式：留在离线推理机上的 AOI 用红色标出 */
+.load-slot.critical {
+  background: #fdf3f3;
+  color: var(--danger);
+  border: 1px solid #f0d9d9;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

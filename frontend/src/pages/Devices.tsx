@@ -73,14 +73,21 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
 }
 
 /** 单台 AOI 的分配来源标签 */
-function AoiChip({ aoi }: { aoi: LoadAoiItem }) {
+function AoiChip({ aoi, critical }: { aoi: LoadAoiItem; critical?: boolean }) {
   const manual = aoi.source === 'manual'
-  const cls = ['load-slot', manual ? 'manual' : '', aoi.degraded ? 'degraded' : '']
+  const cls = [
+    'load-slot',
+    manual ? 'manual' : '',
+    aoi.degraded ? 'degraded' : '',
+    critical ? 'critical' : '',
+  ]
     .filter(Boolean)
     .join(' ')
 
   let tip = aoi.device_id
-  if (manual) {
+  if (critical) {
+    tip = `${aoi.device_id}：所属推理机离线，直连模式下不迁移`
+  } else if (manual) {
     tip = aoi.degraded
       ? `手动指定 ${aoi.binding}（离线，暂由 ${aoi.infer_device_id || '本机'} 承接）`
       : `手动指定 ${aoi.binding}`
@@ -194,9 +201,24 @@ function LoadPanel({
                   </div>
                 </>
               ) : (
-                <div className="load-node__note">
-                  最后心跳 {ago(node.last_heartbeat_at)} · 原有 AOI 已动态迁移到其他推理机
-                </div>
+                <>
+                  {node.assigned.length > 0 && (
+                    <div className="load-slots">
+                      {node.assigned.map((a) => (
+                        <AoiChip key={a.device_id} aoi={a} critical />
+                      ))}
+                    </div>
+                  )}
+                  <div className="load-node__note">
+                    {node.assigned.length > 0
+                      ? '直连模式：不迁移，等待该推理机恢复'
+                      : `最后心跳 ${ago(node.last_heartbeat_at)} · ${
+                          state.run_mode === 'direct'
+                            ? '直连模式不迁移，当前无归属 AOI'
+                            : '原有 AOI 已动态迁移到其他推理机'
+                        }`}
+                  </div>
+                </>
               )}
             </div>
           ))}

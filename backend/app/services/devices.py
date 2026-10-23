@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.device import Device
+from app.models.load_assignment import LoadAssignment
 
 # 心跳周期 30s，连续 3 次未上报判定离线
 HEARTBEAT_INTERVAL = 30
@@ -132,3 +133,31 @@ async def list_devices(db: AsyncSession, kind: str | None = None) -> dict:
         "online": sum(1 for i in items if i["online"]),
         "offline_after": OFFLINE_AFTER,
     }
+
+
+async def unregister(db: AsyncSession, kind: str, payload: dict) -> dict:
+    """注销设备：删除设备记录，并级联清理它的负载分配（含手动绑定）。
+
+    与 register 对称；设备不存在时抛 LookupError（接口层转 404），
+    让调用方可以区分「已删除」和「服务异常」。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError("未知设备类型")
+
+    device_id = str(payload.get("device_id") or "").strip()
+    if not device_id:
+        raise ValueError("device_id 不能为空")
+
+    device = await _get(db, device_id)
+    if device is None or device.kind != kind:
+        raise LookupError(f"{kind} 设备不存在：{device_id}")
+
+    info = {"device_id": device.device_id, "kind": device.kind, "name": device.name}
+
+    # 级联：删除该设备的负载分配，避免残留手动绑定（同名设备重建会继承旧绑定）
+    await db.execute(
+        delete(LoadAssignment).where(LoadAssignment.aoi_device_id == device_id)
+    )
+    await db.delete(device)
+    await db.commit()
+    return info

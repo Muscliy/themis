@@ -34,6 +34,12 @@ class HeartbeatIn(BaseModel):
     version: str = ""
 
 
+class UnregisterIn(BaseModel):
+    """注销请求体。"""
+
+    device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
+
+
 # ---------- AOI 客户端 ----------
 
 
@@ -55,6 +61,19 @@ async def aoi_heartbeat(payload: HeartbeatIn, db: AsyncSession = Depends(get_db)
     return ok(data=data, message="心跳已接收")
 
 
+@router.post("/aoi/unregister", response_model=ApiResponse, summary="AOI 设备注销")
+async def aoi_unregister(payload: UnregisterIn, db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    """注销设备：删除设备记录并级联清理负载分配（含手动绑定）。"""
+    try:
+        data = await device_service.unregister(db, "aoi", payload.model_dump())
+    except LookupError as exc:
+        # 用 410 而不是 404：404 会和「接口不存在」混淆，导致旧客户端误判为已删除
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="AOI 设备已注销")
+
+
 # ---------- Infer 推理端 ----------
 
 
@@ -74,6 +93,17 @@ async def infer_heartbeat(payload: HeartbeatIn, db: AsyncSession = Depends(get_d
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(data=data, message="心跳已接收")
+
+
+@router.post("/infer/unregister", response_model=ApiResponse, summary="Infer 端注销")
+async def infer_unregister(payload: UnregisterIn, db: AsyncSession = Depends(get_db)) -> ApiResponse:
+    try:
+        data = await device_service.unregister(db, "infer", payload.model_dump())
+    except LookupError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="Infer 设备已注销")
 
 
 # ---------- 列表 ----------

@@ -60,6 +60,8 @@ def plan(
     threshold: int = REBALANCE_THRESHOLD,
     cooldown: int = MOVE_COOLDOWN_SEC,
     now: datetime | None = None,
+    failover: bool = True,
+    known_infer: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """计算分配结果，返回：
 
@@ -68,6 +70,10 @@ def plan(
     - ``degraded``: 手动绑定但目标推理机离线的 aoi（临时由动态承接）
     - ``unassigned``: 放不下的 aoi
     - ``moves``: 本次迁移 [(aoi, from_infer, to_infer)]
+
+    ``failover=False``（直连模式）时不迁移：推理机离线，其 AOI 仍保留在原机器上，
+    等机器恢复；只有 ``failover=True``（动态负载模式）才会改派到其它在线机器。
+    ``known_infer`` 是**已注册**的全部推理机（含离线），用于判断能否保留归属。
     """
     now = now or datetime.now()
     manual = manual or {}
@@ -77,6 +83,7 @@ def plan(
     aoi_set = set(aoi_ids)
     infer_set = set(infer_ids)
     infer_list = sorted(infer_set)
+    known = set(known_infer) if known_infer is not None else set(infer_set)
 
     assign: dict[str, str] = {}
     source: dict[str, str] = {}
@@ -89,6 +96,11 @@ def plan(
         if not target:
             continue
         if target in infer_set:
+            assign[aoi] = target
+            source[aoi] = MANUAL
+            load[target] += 1
+        elif not failover and target in known:
+            # 直连模式：不迁移，保持指向原机器（离线）
             assign[aoi] = target
             source[aoi] = MANUAL
             load[target] += 1
@@ -106,6 +118,11 @@ def plan(
         if n in infer_set and remaining_cap.get(n, 0) > 0:
             keep[aoi] = n
             remaining_cap[n] -= 1
+            load[n] += 1
+            source[aoi] = DYNAMIC
+        elif not failover and n and n in known:
+            # 直连模式：原机器离线也保留归属，不改派
+            keep[aoi] = n
             load[n] += 1
             source[aoi] = DYNAMIC
 
@@ -259,6 +276,7 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
     sticky = {a: n for a, (n, _) in sticky_raw.items()}
     last_moved = {a: t for a, (_, t) in sticky_raw.items()}
 
+    run_mode = system_config.get_run_mode()
     result = plan(
         aoi_ids=[d["device_id"] for d in online_aoi],
         infer_ids=[d["device_id"] for d in online_infer],
@@ -266,6 +284,9 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
         manual=manual,
         sticky=sticky,
         last_moved=last_moved,
+        # 动态负载：推理机离线就把 AOI 改派到别的机器；直连：不改派，等机器恢复
+        failover=run_mode == system_config.RUN_MODE_DYNAMIC,
+        known_infer=[d["device_id"] for d in infer],
     )
 
     changed = await _persist_dynamic(db, result["assign"], result["source"])
@@ -302,11 +323,7 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
     nodes = []
     for node in infer:
         online = bool(node["online"])
-        members = (
-            sorted(a for a, n in result["assign"].items() if n == node["device_id"])
-            if online
-            else []
-        )
+        members = sorted(a for a, n in result["assign"].items() if n == node["device_id"])
         nodes.append(
             {
                 "device_id": node["device_id"],

@@ -124,3 +124,48 @@ def test_sticky_on_offline_node_is_migrated():
     assert r["assign"][AOI[0]] in online  # 离线目标 → 迁移
     assert r["assign"][AOI[1]] == INFER[1]  # 在线目标 → sticky 保留
     assert INFER[5] not in r["assign"].values()
+
+
+def test_direct_mode_keeps_aoi_on_offline_node():
+    """直连模式：原推理机离线也不迁移，AOI 仍归它（failover=False）。"""
+    online = INFER[:2]
+    sticky = {AOI[0]: INFER[5]}  # 落库归属指向离线机器
+    r = plan(
+        aoi_ids=AOI[:1],
+        infer_ids=online,
+        capacity=4,
+        sticky=sticky,
+        failover=False,
+        known_infer=INFER,
+    )
+    assert r["assign"][AOI[0]] == INFER[5]
+    assert r["moves"] == []
+
+
+def test_direct_mode_keeps_manual_binding_on_offline_node():
+    """直连模式：手动绑定目标离线也不做「降级承接」。"""
+    online = INFER[:2]
+    r = plan(
+        aoi_ids=AOI[:1],
+        infer_ids=online,
+        capacity=4,
+        manual={AOI[0]: INFER[5]},
+        failover=False,
+        known_infer=INFER,
+    )
+    assert r["assign"][AOI[0]] == INFER[5]
+    assert r["degraded"] == []
+
+
+def test_dynamic_mode_still_fails_over():
+    """动态负载模式：同样的离线目标会被改派到在线机器（对照上面两个用例）。"""
+    online = INFER[:2]
+    r = plan(
+        aoi_ids=AOI[:1],
+        infer_ids=online,
+        capacity=4,
+        sticky={AOI[0]: INFER[5]},
+        failover=True,
+        known_infer=INFER,
+    )
+    assert r["assign"][AOI[0]] in online

@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import logging
 import zlib
 from collections import Counter
 from datetime import datetime
@@ -32,6 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import system_config
 from app.models.device import Device
 from app.models.load_assignment import LoadAssignment
+
+logger = logging.getLogger(__name__)
 
 # 重排阈值：节点负载与最闲节点差 ≥ 该值才迁移
 REBALANCE_THRESHOLD = 2
@@ -189,10 +192,13 @@ async def _load_sticky(db: AsyncSession) -> dict[str, tuple[str, datetime]]:
 async def _persist_dynamic(
     db: AsyncSession, assign: dict[str, str], source: dict[str, str]
 ) -> bool:
-    """把动态分配落库：新分配或发生迁移才写，历史行保留作 sticky。返回是否有变化。"""
-    rows = (
-        await db.scalars(select(LoadAssignment).where(LoadAssignment.source == DYNAMIC))
-    ).all()
+    """把动态分配落库：新分配或发生迁移才写，历史行保留作 sticky。返回是否有变化。
+
+    注意：手动绑定降级（目标推理机离线、临时由别的机器承接）时**不落库** ——
+    aoi_device_id 是主键，这些 AOI 已经有 manual 行，再插 dynamic 行会撞主键；
+    而且降级只是临时状态，绑定本身才是需要长期保留的记录。
+    """
+    rows = (await db.scalars(select(LoadAssignment))).all()
     existing = {r.aoi_device_id: r for r in rows}
     now = datetime.now()
     changed = False
@@ -211,11 +217,20 @@ async def _persist_dynamic(
                 )
             )
             changed = True
+        elif row.source == MANUAL:
+            continue  # 降级中的手动绑定：保留绑定行，临时分配不入库
         elif row.infer_device_id != infer:
             row.infer_device_id = infer
             row.updated_at = now
             changed = True
-    await db.commit()
+
+    try:
+        await db.commit()
+    except Exception:
+        # 落库异常不该让「负载管理」整页挂掉：回滚后本次只返回内存计算结果
+        await db.rollback()
+        logger.exception("负载分配落库失败，本次仅返回计算结果")
+        return False
     return changed
 
 

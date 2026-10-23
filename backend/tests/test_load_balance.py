@@ -72,3 +72,45 @@ def test_revision_is_stable_across_equivalent_plans():
     a = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4)
     b = plan(aoi_ids=AOI, infer_ids=INFER, capacity=4)
     assert _revision(a["assign"], a["source"]) == _revision(b["assign"], b["source"])
+
+
+def test_degraded_manual_binding_is_not_persisted_as_dynamic():
+    """回归：手动绑定降级时不能插 dynamic 行（主键冲突会让整个接口 500）。"""
+    import asyncio
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.core.db import Base
+    from app.models.load_assignment import LoadAssignment
+    from app.services.load_balance import DYNAMIC, _persist_dynamic
+
+    async def scenario() -> None:
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as db:
+            db.add(
+                LoadAssignment(
+                    aoi_device_id="mis-aoi-04",
+                    infer_device_id="mis-infer-02",
+                    source=MANUAL,
+                    note="",
+                )
+            )
+            await db.commit()
+
+            # 目标推理机离线 → 临时由 infer-01 承接，source 变成 dynamic
+            changed = await _persist_dynamic(
+                db, {"mis-aoi-04": "mis-infer-01"}, {"mis-aoi-04": DYNAMIC}
+            )
+            assert changed is False
+
+            rows = (await db.scalars(select(LoadAssignment))).all()
+            assert len(rows) == 1
+            assert rows[0].source == MANUAL
+            assert rows[0].infer_device_id == "mis-infer-02"  # 绑定目标保持不变
+        await engine.dispose()
+
+    asyncio.run(scenario())

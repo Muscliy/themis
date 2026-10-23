@@ -349,6 +349,8 @@ export interface LoadInferNode {
   name: string
   endpoint: string
   version: string
+  online: boolean
+  last_heartbeat_at: string
   capacity: number
   load: number
   manual_count: number
@@ -367,6 +369,7 @@ export interface LoadBalanceState {
   degraded: LoadAoiItem[]
   aoi_online: number
   infer_online: number
+  infer_total: number
 }
 
 export interface BindingItem {

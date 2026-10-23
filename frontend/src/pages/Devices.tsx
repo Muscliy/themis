@@ -129,8 +129,8 @@ function LoadPanel({
       <div className="load-summary">
         <span className="tag">{state.policy_label} 策略</span>
         <span className="muted">
-          在线 AOI {state.aoi_online} 台 · 在线推理机 {state.infer_online} 台 · 单机容量{' '}
-          {state.capacity} 台
+          在线 AOI {state.aoi_online} 台 · 在线推理机 {state.infer_online} / 共{' '}
+          {state.infer_total} 台 · 单机容量 {state.capacity} 台
         </span>
         {manualTotal > 0 && <span className="tag active-tag">手动 {manualTotal} 台</span>}
         <span className="muted load-summary__right">
@@ -151,37 +151,53 @@ function LoadPanel({
       {state.nodes.length ? (
         <div className="load-grid">
           {state.nodes.map((node) => (
-            <div className="load-node" key={node.device_id}>
+            <div className={node.online ? 'load-node' : 'load-node offline'} key={node.device_id}>
               <div className="load-node__head">
-                <span className="status-dot online" />
-                <span className="mono load-node__name">{node.device_id}</span>
-                {node.manual_count > 0 && (
+                <span className={`status-dot ${node.online ? 'online' : 'offline'}`} />
+                <span className={`mono load-node__name${node.online ? '' : ' offline'}`}>
+                  {node.device_id}
+                </span>
+                {node.online && node.manual_count > 0 && (
                   <span className="load-manual" title="手动指定数量">
                     <Icon name="pin" size={11} />
                     {node.manual_count}
                   </span>
                 )}
-                <span className={node.load >= node.capacity ? 'load-count full' : 'load-count'}>
-                  {node.load}/{node.capacity}
-                </span>
+                {node.online ? (
+                  <span className={node.load >= node.capacity ? 'load-count full' : 'load-count'}>
+                    {node.load}/{node.capacity}
+                  </span>
+                ) : (
+                  <span className="load-offline-tag">离线</span>
+                )}
               </div>
               <div className="mono load-node__endpoint">{node.endpoint || '-'}</div>
-              <div className="load-bar">
-                <span
-                  className="load-bar__fill"
-                  style={{ width: `${Math.min(100, (node.load / node.capacity) * 100)}%` }}
-                />
-              </div>
-              <div className="load-slots">
-                {node.assigned.map((a) => (
-                  <AoiChip key={a.device_id} aoi={a} />
-                ))}
-                {Array.from({ length: Math.max(0, node.capacity - node.load) }).map((_, i) => (
-                  <span className="load-slot empty" key={`free-${i}`}>
-                    空闲
-                  </span>
-                ))}
-              </div>
+              {node.online ? (
+                <>
+                  <div className="load-bar">
+                    <span
+                      className="load-bar__fill"
+                      style={{ width: `${Math.min(100, (node.load / node.capacity) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="load-slots">
+                    {node.assigned.map((a) => (
+                      <AoiChip key={a.device_id} aoi={a} />
+                    ))}
+                    {Array.from({ length: Math.max(0, node.capacity - node.load) }).map(
+                      (_, i) => (
+                        <span className="load-slot empty" key={`free-${i}`}>
+                          空闲
+                        </span>
+                      ),
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="load-node__note">
+                  最后心跳 {ago(node.last_heartbeat_at)} · 原有 AOI 已动态迁移到其他推理机
+                </div>
+              )}
             </div>
           ))}
         </div>

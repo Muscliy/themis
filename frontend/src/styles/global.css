@@ -2009,3 +2009,31 @@ a {
 .load-error .btn {
   margin-left: auto;
 }
+
+/* 推理机离线：红色状态点 + 红色字 */
+.status-dot.offline {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(163, 45, 45, 0.12);
+}
+
+.load-node.offline {
+  background: #fdf7f7;
+  border-color: #f0d9d9;
+}
+
+.load-node__name.offline {
+  color: var(--danger);
+}
+
+.load-offline-tag {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.load-node__note {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}

@@ -114,3 +114,13 @@ def test_degraded_manual_binding_is_not_persisted_as_dynamic():
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_sticky_on_offline_node_is_migrated():
+    """落库的历史分配指向已离线推理机时，AOI 必须迁到在线节点（离线机器不承接）。"""
+    online = INFER[:3]
+    sticky = {AOI[0]: INFER[5], AOI[1]: INFER[1]}
+    r = plan(aoi_ids=AOI[:2], infer_ids=online, capacity=4, sticky=sticky)
+    assert r["assign"][AOI[0]] in online  # 离线目标 → 迁移
+    assert r["assign"][AOI[1]] == INFER[1]  # 在线目标 → sticky 保留
+    assert INFER[5] not in r["assign"].values()

@@ -298,15 +298,23 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
             item["note"] = notes.get(device_id, "")
         return item
 
+    # 已注册的推理机全部返回：离线的也显示（红色状态），只是不参与分配
     nodes = []
-    for node in online_infer:
-        members = sorted(a for a, n in result["assign"].items() if n == node["device_id"])
+    for node in infer:
+        online = bool(node["online"])
+        members = (
+            sorted(a for a, n in result["assign"].items() if n == node["device_id"])
+            if online
+            else []
+        )
         nodes.append(
             {
                 "device_id": node["device_id"],
                 "name": node["name"],
                 "endpoint": f"{node['host']}:{node['port']}" if node["host"] else "",
                 "version": node["version"],
+                "online": online,
+                "last_heartbeat_at": node["last_heartbeat_at"],
                 "capacity": capacity,
                 "load": len(members),
                 "manual_count": sum(
@@ -315,7 +323,8 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
                 "assigned": [aoi_item(a) for a in members],
             }
         )
-    nodes.sort(key=lambda n: n["device_id"])
+    # 在线优先，其次按设备名
+    nodes.sort(key=lambda n: (not n["online"], n["device_id"]))
 
     unassigned = [aoi_item(a) for a in result["unassigned"]]
     degraded_view = [aoi_item(a) for a in result["degraded"] if a in result["assign"]]
@@ -332,6 +341,7 @@ async def compute(db: AsyncSession) -> dict[str, Any]:
         "degraded": degraded_view,
         "aoi_online": len(online_aoi),
         "infer_online": len(online_infer),
+        "infer_total": len(infer),
         "moves": result["moves"],
     }
 

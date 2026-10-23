@@ -12,7 +12,15 @@ export async function request<T>(path: string, init?: RequestInit): Promise<ApiR
     ...init,
   })
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`)
+    // 尽量把后端的 detail 透出，避免页面只显示「HTTP 500」
+    let detail = ''
+    try {
+      const body = (await res.clone().json()) as { detail?: string; message?: string }
+      detail = body?.detail ?? body?.message ?? ''
+    } catch {
+      /* 非 JSON 响应 */
+    }
+    throw new Error(detail || `HTTP ${res.status}`)
   }
   return (await res.json()) as ApiResponse<T>
 }

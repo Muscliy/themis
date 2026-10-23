@@ -95,13 +95,37 @@ function AoiChip({ aoi }: { aoi: LoadAoiItem }) {
 }
 
 /** 负载管理：每台在线推理机 → 分到它名下的在线 AOI 设备 */
-function LoadPanel({ state }: { state: LoadBalanceState | null }) {
-  if (!state) return <div className="empty-hint">加载中…</div>
+function LoadPanel({
+  state,
+  error,
+  onRetry,
+}: {
+  state: LoadBalanceState | null
+  error: string
+  onRetry: () => void
+}) {
+  const errorBar = error && (
+    <div className="load-error">
+      <Icon name="devices" size={14} />
+      <span>
+        负载分配加载失败：{error}
+        {state ? '（当前显示最近一次结果）' : ''}
+      </span>
+      <button className="btn btn--sm" onClick={onRetry}>
+        重试
+      </button>
+    </div>
+  )
+
+  if (!state) {
+    return errorBar || <div className="empty-hint">加载中…</div>
+  }
 
   const manualTotal = state.nodes.reduce((s, n) => s + n.manual_count, 0)
 
   return (
     <>
+      {errorBar}
       <div className="load-summary">
         <span className="tag">{state.policy_label} 策略</span>
         <span className="muted">
@@ -361,12 +385,19 @@ export default function Devices() {
   const [aoi, setAoi] = useState<DeviceList | null>(null)
   const [infer, setInfer] = useState<DeviceList | null>(null)
   const [load, setLoad] = useState<LoadBalanceState | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [bindOpen, setBindOpen] = useState(false)
 
   const refresh = useCallback(() => {
-    api.devices('aoi').then((r) => setAoi(r.data ?? null))
-    api.devices('infer').then((r) => setInfer(r.data ?? null))
-    api.loadBalance().then((r) => setLoad(r.data ?? null))
+    api.devices('aoi').then((r) => setAoi(r.data ?? null)).catch(() => {})
+    api.devices('infer').then((r) => setInfer(r.data ?? null)).catch(() => {})
+    api
+      .loadBalance()
+      .then((r) => {
+        setLoad(r.data ?? null)
+        setLoadError('')
+      })
+      .catch((e) => setLoadError(e instanceof Error ? e.message : '加载失败'))
   }, [])
 
   useEffect(() => {
@@ -401,7 +432,7 @@ export default function Devices() {
             </button>
           </div>
         </div>
-        <LoadPanel state={load} />
+        <LoadPanel state={load} error={loadError} onRetry={refresh} />
       </div>
 
       <div className="panel">

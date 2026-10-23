@@ -30,6 +30,7 @@ function qs(params: Record<string, string | number | undefined>): string {
 export interface HealthInfo {
   status: string
   version: string
+  run_mode?: string
 }
 
 export interface DefectType {
@@ -289,6 +290,32 @@ export interface TrainingProgress {
   epochs: EpochPoint[]
 }
 
+// ---- 系统设置 ----
+export interface RunModeMeta {
+  value: string
+  label: string
+  desc: string
+  detail: string
+}
+
+export interface SystemConfigData {
+  version: number
+  system: {
+    run_mode: string
+    direct_node: string
+  }
+  updated_at?: string | null
+}
+
+export interface SystemConfigSnapshot {
+  config: SystemConfigData
+  path: string
+  exists: boolean
+  updated_at: string | null
+  modes: RunModeMeta[]
+  defaults: SystemConfigData
+}
+
 // ---- API ----
 export const api = {
   health: () => request<HealthInfo>('/health'),
@@ -411,6 +438,15 @@ export const api = {
   // ---- 设备管理 ----
   devices: (kind?: 'aoi' | 'infer') =>
     request<DeviceList>(`/devices${kind ? `?kind=${kind}` : ''}`),
+
+  // ---- 系统设置 ----
+  systemConfig: () => request<SystemConfigSnapshot>('/system/config'),
+
+  updateSystemConfig: (system: { run_mode?: string; direct_node?: string }) =>
+    request<SystemConfigSnapshot>('/system/config', {
+      method: 'PUT',
+      body: JSON.stringify({ system }),
+    }),
 }
 
 export const scenarioLabel = (scenario: string): string =>

@@ -12,6 +12,7 @@ from app.api.v1 import (
     models,
     records,
     review,
+    system,
     training,
 )
 
@@ -27,3 +28,4 @@ api_router.include_router(datasets.router, prefix="/datasets", tags=["datasets"]
 api_router.include_router(training.router, prefix="/training", tags=["training"])
 api_router.include_router(models.router, prefix="/models", tags=["models"])
 api_router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
+api_router.include_router(system.router, prefix="/system", tags=["system"])

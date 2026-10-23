@@ -147,6 +147,7 @@
 
 ## Phase 7 · 工程化强化
 
+- [x] 系统设置页 + 系统参数（运行模式：动态负载 / 直连；JSON 文件持久化，`GET/PUT /api/v1/system/config`）
 - [ ] 认证鉴权（JWT + RBAC）
 - [ ] 多设备适配器扩展
 - [ ] TensorRT 加速（GPU 节点）

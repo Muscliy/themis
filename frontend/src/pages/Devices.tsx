@@ -73,21 +73,14 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
 }
 
 /** 单台 AOI 的分配来源标签 */
-function AoiChip({ aoi, critical }: { aoi: LoadAoiItem; critical?: boolean }) {
+function AoiChip({ aoi }: { aoi: LoadAoiItem }) {
   const manual = aoi.source === 'manual'
-  const cls = [
-    'load-slot',
-    manual ? 'manual' : '',
-    aoi.degraded ? 'degraded' : '',
-    critical ? 'critical' : '',
-  ]
+  const cls = ['load-slot', manual ? 'manual' : '', aoi.degraded ? 'degraded' : '']
     .filter(Boolean)
     .join(' ')
 
   let tip = aoi.device_id
-  if (critical) {
-    tip = `${aoi.device_id}：所属推理机离线，直连模式下不迁移`
-  } else if (manual) {
+  if (manual) {
     tip = aoi.degraded
       ? `手动指定 ${aoi.binding}（离线，暂由 ${aoi.infer_device_id || '本机'} 承接）`
       : `手动指定 ${aoi.binding}`
@@ -205,7 +198,7 @@ function LoadPanel({
                   {node.assigned.length > 0 && (
                     <div className="load-slots">
                       {node.assigned.map((a) => (
-                        <AoiChip key={a.device_id} aoi={a} critical />
+                        <AoiChip key={a.device_id} aoi={a} />
                       ))}
                     </div>
                   )}

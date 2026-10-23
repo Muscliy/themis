@@ -2037,13 +2037,3 @@ a {
   line-height: 1.6;
   color: var(--text-tertiary);
 }
-
-/* 直连模式：留在离线推理机上的 AOI 用红色标出 */
-.load-slot.critical {
-  background: #fdf3f3;
-  color: var(--danger);
-  border: 1px solid #f0d9d9;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}

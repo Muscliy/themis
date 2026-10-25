@@ -2016,9 +2016,10 @@ a {
   box-shadow: 0 0 0 3px rgba(163, 45, 45, 0.12);
 }
 
+/* 离线卡片：只把边框标红，背景保持与在线卡片一致（不铺红底） */
 .load-node.offline {
-  background: #fdf7f7;
-  border-color: #f0d9d9;
+  background: var(--surface);
+  border-color: rgba(163, 45, 45, 0.5);
 }
 
 .load-node__name.offline {

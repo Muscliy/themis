@@ -114,6 +114,15 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
         db.add(device)
     else:
         device.last_heartbeat_at = now
+        # 地址可能在运行期变化（笔记本换网络/换网卡，重新探测出新的局域网 IP），
+        # 心跳里带着就同步，否则 endpoint 会一直停在首次注册时的旧地址。
+        # 端口在 rm 之前不变，这里也一并纠正历史脏数据（如测试残留的 19xxx）。
+        host = str(payload.get("host") or "").strip()
+        port = int(payload.get("port") or 0)
+        if host and host != device.host:
+            device.host = host
+        if port and port != device.port:
+            device.port = port
 
     await db.commit()
     await db.refresh(device)

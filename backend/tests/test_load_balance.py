@@ -169,3 +169,31 @@ def test_dynamic_mode_still_fails_over():
         known_infer=INFER,
     )
     assert r["assign"][AOI[0]] in online
+
+
+# ---------------------------------------------------------------------------
+# 直连模式：endpoint 回填（推理机与主服务同机时上报回环地址）
+# ---------------------------------------------------------------------------
+
+
+def test_endpoint_rewritten_to_caller_host_for_loopback_infer():
+    """同机推理机报 127.0.0.1 时，用 AOI 访问主服务用的地址回填，保证直连可用。"""
+    from app.services.load_balance import endpoint_for_caller
+
+    assert endpoint_for_caller("127.0.0.1:9101", "192.168.1.10") == "192.168.1.10:9101"
+    assert endpoint_for_caller("localhost:9101", "10.0.0.9") == "10.0.0.9:9101"
+
+
+def test_endpoint_kept_when_infer_on_other_host():
+    """推理机在别的机器（非回环地址）时原样返回。"""
+    from app.services.load_balance import endpoint_for_caller
+
+    assert endpoint_for_caller("192.168.1.30:9101", "192.168.1.10") == "192.168.1.30:9101"
+
+
+def test_endpoint_kept_without_caller_host():
+    """拿不到请求 Host（如内部调用）时不动。"""
+    from app.services.load_balance import endpoint_for_caller
+
+    assert endpoint_for_caller("127.0.0.1:9101", "") == "127.0.0.1:9101"
+    assert endpoint_for_caller("127.0.0.1:9101", None) == "127.0.0.1:9101"

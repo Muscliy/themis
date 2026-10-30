@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -172,7 +172,13 @@ async def remove_binding(
 
 @router.get("/aoi/{device_id}/infer-node", response_model=ApiResponse, summary="查询 AOI 的推理机")
 async def aoi_infer_node(
-    device_id: str, db: AsyncSession = Depends(get_db)
+    device_id: str, request: Request, db: AsyncSession = Depends(get_db)
 ) -> ApiResponse:
-    """给 AOI 客户端用：直连模式下知道自己该把推理请求发到哪台推理机。"""
-    return ok(data=await load_balance.resolve_node(db, device_id))
+    """给 AOI 客户端用：直连模式下知道自己该把推理请求发到哪台推理机。
+
+    与注册/心跳无关，只决定「推理 API 打到哪个地址」。带上请求 Host，
+    是为了在推理机与主服务同机（上报 127.0.0.1）时把 endpoint 换成
+    AOI 自己也连得上的地址。
+    """
+    caller_host = request.url.hostname or ""
+    return ok(data=await load_balance.resolve_node(db, device_id, caller_host=caller_host))

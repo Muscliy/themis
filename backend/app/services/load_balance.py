@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import zlib
 from collections import Counter
@@ -368,8 +369,38 @@ async def get_state(db: AsyncSession) -> dict:
     return await compute(db)
 
 
-async def resolve_node(db: AsyncSession, aoi_device_id: str) -> dict:
-    """查询某台 AOI 当前由哪台推理机服务（供 AOI 直连模式使用）。"""
+def endpoint_for_caller(endpoint: str, caller_host: str | None) -> str:
+    """把「推理机上报的回环地址」换成调用方真正连得上的地址。
+
+    推理机与主服务同机时会报 127.0.0.1（本地开发切网不受影响），
+    但直连模式下 AOI 是拿这个 endpoint 直接发推理请求的：
+    只要 AOI 是经「某地址」访问到主服务的，那它用同一个地址就能访问到同机的推理机。
+    所以这里用请求的 Host 回填，AOI 换到别的机器也不用手改配置。
+    """
+    if not endpoint or not caller_host:
+        return endpoint
+    host, sep, port = endpoint.rpartition(":")
+    if not sep or not _is_loopback(host):
+        return endpoint
+    return f"{caller_host}:{port}"
+
+
+def _is_loopback(host: str) -> bool:
+    h = (host or "").strip().lower().strip("[]")
+    if h == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
+async def resolve_node(db: AsyncSession, aoi_device_id: str, caller_host: str | None = None) -> dict:
+    """查询某台 AOI 当前由哪台推理机服务（供 AOI 直连模式调用推理 API 使用）。
+
+    caller_host 是 AOI 访问主服务时用的主机名，用来纠正「推理机与主服务同机」
+    情况下上报的回环地址（见 endpoint_for_caller）。
+    """
     state = await compute(db)
     for node in state["nodes"]:
         for aoi in node["assigned"]:
@@ -378,7 +409,7 @@ async def resolve_node(db: AsyncSession, aoi_device_id: str) -> dict:
                     "aoi_device_id": aoi_device_id,
                     "assigned": True,
                     "infer_device_id": node["device_id"],
-                    "endpoint": node["endpoint"],
+                    "endpoint": endpoint_for_caller(node["endpoint"], caller_host),
                     "source": aoi["source"],
                     "degraded": aoi["degraded"],
                     "policy": state["policy"],

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +14,9 @@ from app.services import devices as device_service
 from app.services import load_balance
 
 router = APIRouter()
+
+# 路径参数只接受这两种设备类型（非法值直接 422，不会打到服务层）
+DeviceKind = Literal["aoi", "infer"]
 
 
 class DeviceRegisterIn(BaseModel):
@@ -38,6 +43,22 @@ class UnregisterIn(BaseModel):
     """注销请求体。"""
 
     device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
+
+
+class ManualDeviceIn(BaseModel):
+    """手动注册请求体（现场没部署客户端时占位用）。"""
+
+    device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
+    name: str = Field("", max_length=128, description="设备名称")
+    host: str = Field("", max_length=128, description="主机地址（局域网 IP）")
+    port: int = Field(0, ge=0, le=65535, description="服务端口")
+    version: str = Field("", max_length=32)
+
+
+class PresenceIn(BaseModel):
+    """人工切换在线/离线。"""
+
+    online: bool = Field(..., description="true=在线；false=强制离线（不参与负载分配）")
 
 
 # ---------- AOI 客户端 ----------
@@ -104,6 +125,43 @@ async def infer_unregister(payload: UnregisterIn, db: AsyncSession = Depends(get
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(data=data, message="Infer 设备已注销")
+
+
+# ---------- 手动注册 / 在线状态 ----------
+
+
+@router.post("/{kind}/manual", response_model=ApiResponse, summary="手动注册设备")
+async def manual_register(
+    kind: DeviceKind, payload: ManualDeviceIn, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """手动登记一台设备（现场没有客户端进程）。
+
+    与自动注册共用同一张设备表，只是不依赖心跳：默认常在线，除非人工置离线。
+    """
+    try:
+        data = await device_service.register_manual(db, kind, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="设备已手动注册")
+
+
+@router.patch("/{kind}/{device_id}/presence", response_model=ApiResponse, summary="切换设备在线/离线")
+async def update_presence(
+    kind: DeviceKind,
+    device_id: str,
+    payload: PresenceIn,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse:
+    """人工把设备置为离线（维护）或切回在线，影响负载分配。"""
+    try:
+        data = await device_service.set_presence(
+            db, kind, {"device_id": device_id, "online": payload.online}
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="已更新在线状态")
 
 
 # ---------- 列表 ----------

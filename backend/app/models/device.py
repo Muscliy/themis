@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Integer, String
+from sqlalchemy import Boolean, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -15,6 +15,10 @@ class Device(Base):
 
     在线判定不落库，由 `last_heartbeat_at` 与当前时间计算：
     连续 90 秒（3 × 30s）无心跳即视为离线。
+
+    两种「不靠心跳」的例外：
+    - `manual`：手动注册的设备（现场没有部署客户端），**不依赖心跳，默认常在线**；
+    - `offline_forced`：人工置为离线（维护中），优先级高于心跳与 manual。
     """
 
     __tablename__ = "devices"
@@ -28,3 +32,7 @@ class Device(Base):
     version: Mapped[str] = mapped_column(String(32), default="")
     registered_at: Mapped[datetime] = mapped_column(default=datetime.now)
     last_heartbeat_at: Mapped[datetime] = mapped_column(default=datetime.now)
+    # 手动注册（无需心跳，默认在线）；老库补列后为 NULL，代码侧按 False 处理
+    manual: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 人工强制离线（维护中）：为 True 时不参与负载分配，也不受心跳影响
+    offline_forced: Mapped[bool] = mapped_column(Boolean, default=False)

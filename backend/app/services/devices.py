@@ -31,7 +31,20 @@ def _is_online(last: datetime | None) -> bool:
 
 
 def _to_dict(d: Device) -> dict:
-    online = _is_online(d.last_heartbeat_at)
+    """设备对外视图。
+
+    在线判定：
+    - 手动注册（manual）→ 不依赖心跳，默认常在线；
+    - 自动注册 → 看最近心跳；
+    - 任意设备被人工置离线（offline_forced）→ 一律离线，且不参与负载分配。
+    """
+    manual = bool(d.manual)
+    forced = bool(d.offline_forced)
+    if manual:
+        online = not forced
+    else:
+        online = _is_online(d.last_heartbeat_at) and not forced
+
     return {
         "id": d.id,
         "device_id": d.device_id,
@@ -43,6 +56,9 @@ def _to_dict(d: Device) -> dict:
         "version": d.version,
         "online": online,
         "status": "online" if online else "offline",
+        "manual": manual,
+        "offline_forced": forced,
+        "needs_heartbeat": not manual,
         "registered_at": d.registered_at.isoformat(timespec="seconds"),
         "last_heartbeat_at": d.last_heartbeat_at.isoformat(timespec="seconds"),
     }
@@ -83,7 +99,72 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
         device.port = int(payload.get("port") or device.port or 0)
         device.version = str(payload.get("version") or device.version)
         device.last_heartbeat_at = now
+        # 真实客户端来注册了 → 接管此前的「手动注册」占位记录
+        device.manual = False
 
+    await db.commit()
+    await db.refresh(device)
+    return _to_dict(device)
+
+
+async def register_manual(db: AsyncSession, kind: str, payload: dict) -> dict:
+    """手动注册设备：现场没部署客户端时用它占位。
+
+    与自动注册共用 devices 表，只是 `manual=True`：不依赖心跳、默认常在线。
+    同一 device_id 已存在时拒绝，避免覆盖真实设备的心跳记录。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError("未知设备类型")
+
+    device_id = str(payload.get("device_id") or "").strip()
+    if not device_id:
+        raise ValueError("设备 ID 不能为空")
+    if len(device_id) > 64:
+        raise ValueError("设备 ID 不能超过 64 个字符")
+
+    if await _get(db, device_id) is not None:
+        raise ValueError(f"设备已存在：{device_id}（请先删除原记录，或换一个 ID）")
+
+    now = datetime.now()
+    device = Device(
+        device_id=device_id,
+        kind=kind,
+        name=str(payload.get("name") or device_id).strip()[:128] or device_id,
+        host=str(payload.get("host") or "").strip()[:128],
+        port=int(payload.get("port") or 0),
+        version=str(payload.get("version") or "manual")[:32],
+        manual=True,
+        offline_forced=False,
+        registered_at=now,
+        last_heartbeat_at=now,
+    )
+    db.add(device)
+    await db.commit()
+    await db.refresh(device)
+    return _to_dict(device)
+
+
+async def set_presence(db: AsyncSession, kind: str, payload: dict) -> dict:
+    """人工切换在线/离线（维护开关）。
+
+    离线 = 置 `offline_forced`，优先级高于心跳与手动注册，负载分配会跳过它；
+    切回在线则清除该标记：手动注册的设备回到常在线，自动注册的重新按心跳判定。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError("未知设备类型")
+
+    device_id = str(payload.get("device_id") or "").strip()
+    if not device_id:
+        raise ValueError("device_id 不能为空")
+    online = payload.get("online")
+    if not isinstance(online, bool):
+        raise ValueError("online 必须是布尔值")
+
+    device = await _get(db, device_id)
+    if device is None or device.kind != kind:
+        raise LookupError(f"{kind} 设备不存在：{device_id}")
+
+    device.offline_forced = not online
     await db.commit()
     await db.refresh(device)
     return _to_dict(device)
@@ -114,6 +195,9 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
         db.add(device)
     else:
         device.last_heartbeat_at = now
+        # 真实客户端在心跳 → 接管此前的「手动注册」占位记录
+        # （人工置离线的状态保留，由使用者自己切回在线）
+        device.manual = False
         # 地址可能在运行期变化（笔记本换网络/换网卡，重新探测出新的局域网 IP），
         # 心跳里带着就同步，否则 endpoint 会一直停在首次注册时的旧地址。
         # 端口在 rm 之前不变，这里也一并纠正历史脏数据（如测试残留的 19xxx）。

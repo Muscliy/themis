@@ -51,6 +51,8 @@ export interface ScenarioMeta {
   defects: DefectType[]
 }
 
+export type DeviceKind = 'aoi' | 'infer'
+
 export interface DeviceItem {
   id: number
   device_id: string
@@ -62,6 +64,11 @@ export interface DeviceItem {
   version: string
   online: boolean
   status: string
+  /** 手动注册：不依赖心跳，默认常在线 */
+  manual: boolean
+  /** 人工强制离线（维护中），优先级高于心跳 */
+  offline_forced: boolean
+  needs_heartbeat: boolean
   registered_at: string
   last_heartbeat_at: string
 }
@@ -502,6 +509,30 @@ export const api = {
   // ---- 设备管理 ----
   devices: (kind?: 'aoi' | 'infer') =>
     request<DeviceList>(`/devices${kind ? `?kind=${kind}` : ''}`),
+
+  /** 手动注册设备（不依赖心跳，默认常在线） */
+  manualRegister: (
+    kind: DeviceKind,
+    payload: { device_id: string; name?: string; host?: string; port?: number },
+  ) =>
+    request<DeviceItem>(`/devices/${kind}/manual`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  /** 人工切换在线/离线（离线 = 不参与负载分配） */
+  setDevicePresence: (kind: DeviceKind, deviceId: string, online: boolean) =>
+    request<DeviceItem>(`/devices/${kind}/${encodeURIComponent(deviceId)}/presence`, {
+      method: 'PATCH',
+      body: JSON.stringify({ online }),
+    }),
+
+  /** 取消注册（删除设备记录 + 级联清负载分配） */
+  unregisterDevice: (kind: DeviceKind, deviceId: string) =>
+    request<{ device_id: string }>(`/devices/${kind}/unregister`, {
+      method: 'POST',
+      body: JSON.stringify({ device_id: deviceId }),
+    }),
 
   // ---- 系统设置 ----
   systemConfig: () => request<SystemConfigSnapshot>('/system/config'),

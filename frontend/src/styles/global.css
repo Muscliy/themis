@@ -1295,8 +1295,9 @@ a {
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  /* 内容比视口高时整层可滚动：否则 flex 居中会把底部按钮挤出屏幕，点不到「关闭」 */
+  overflow-y: auto;
+  padding: 24px;
   z-index: 100;
 }
 
@@ -1306,6 +1307,8 @@ a {
   background: var(--surface);
   border-radius: var(--radius);
   padding: 20px;
+  /* 配合 mask 的滚动：内容矮时居中，内容高时贴顶并随层滚动 */
+  margin: auto;
 }
 
 .modal__title {
@@ -2037,4 +2040,154 @@ a {
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-tertiary);
+}
+
+/* ---------- 设备管理：手动注册 / 设备详情 ---------- */
+.device-row {
+  cursor: pointer;
+}
+
+.device-row:hover {
+  background: var(--brand-soft);
+}
+
+.device-row:hover td {
+  color: var(--text);
+}
+
+.tag.tag--manual {
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  vertical-align: 1px;
+}
+
+.required {
+  color: var(--danger);
+}
+
+/* 表单类弹窗（手动指定 / 手动注册） */
+.modal--form {
+  width: 460px;
+}
+
+.bind-row {
+  display: flex;
+  gap: 12px;
+}
+
+.bind-row .bind-field {
+  flex: 1;
+}
+
+.bind-field--port {
+  flex: 0 0 104px;
+}
+
+/* 设备详情弹窗 */
+.modal--detail {
+  width: 540px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal--detail .modal__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.modal__foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.device-detail {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.device-detail__row {
+  display: flex;
+  gap: 12px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.device-detail__row + .device-detail__row {
+  border-top: 1px solid var(--border);
+}
+
+.device-detail__label {
+  width: 84px;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.device-detail__value {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.switch-row__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-row__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.switch-row__hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.switch--busy {
+  opacity: 0.5;
+  pointer-events: none;
 }

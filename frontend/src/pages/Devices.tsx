@@ -4,12 +4,15 @@ import {
   api,
   type BindingItem,
   type DeviceItem,
+  type DeviceKind,
   type DeviceList,
   type LoadBalanceState,
   type LoadAoiItem,
 } from '../api/client'
 
 const REFRESH_MS = 10_000
+
+const KIND_LABEL: Record<DeviceKind, string> = { aoi: 'AOI 客户端', infer: 'Infer 推理端' }
 
 /** 相对时间（秒 / 分钟 / 小时前） */
 function ago(iso: string): string {
@@ -24,7 +27,22 @@ function ago(iso: string): string {
   return `${Math.floor(h / 24)} 天前`
 }
 
-function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }) {
+function statusText(d: DeviceItem): string {
+  if (d.online) return '在线'
+  if (d.offline_forced) return '已离线（人工）'
+  return '离线'
+}
+
+/** 一列设备的表格；点行打开详情 */
+function DeviceTable({
+  list,
+  empty,
+  onSelect,
+}: {
+  list: DeviceList | null
+  empty: string
+  onSelect: (d: DeviceItem) => void
+}) {
   const items: DeviceItem[] = list?.items ?? []
   return (
     <div className="table-wrap">
@@ -42,12 +60,18 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
         </thead>
         <tbody>
           {items.map((d) => (
-            <tr key={d.device_id} style={{ cursor: 'default' }}>
+            <tr
+              key={d.device_id}
+              className="device-row"
+              onClick={() => onSelect(d)}
+              title="查看设备详情"
+            >
               <td>
                 <span className={`status-dot ${d.online ? 'online' : 'offline'}`} />
                 <span className={d.online ? 'status-text online' : 'status-text'}>
-                  {d.online ? '在线' : '离线'}
+                  {statusText(d)}
                 </span>
+                {d.manual && <span className="tag tag--manual">手动注册 · 无需心跳</span>}
               </td>
               <td className="mono">{d.device_id}</td>
               <td>{d.name || '-'}</td>
@@ -55,7 +79,7 @@ function DeviceTable({ list, empty }: { list: DeviceList | null; empty: string }
                 {d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : '-'}
               </td>
               <td className="mono">{d.version || '-'}</td>
-              <td className="mono">{ago(d.last_heartbeat_at)}</td>
+              <td className="mono">{d.manual ? '无需心跳' : ago(d.last_heartbeat_at)}</td>
               <td className="mono">{d.registered_at?.replace('T', ' ')}</td>
             </tr>
           ))}
@@ -319,7 +343,7 @@ function BindModal({
 
   return (
     <div className="modal-mask" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal modal--form" onClick={(e) => e.stopPropagation()}>
         <h3 className="modal__title">手动指定负载</h3>
         <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
           手动建立 AOI → 推理机的固定映射，优先级最高，均衡器不会改动它。
@@ -412,12 +436,343 @@ function BindModal({
   )
 }
 
+/** 手动注册设备弹窗 */
+function ManualRegisterModal({
+  kind,
+  open,
+  existing,
+  onClose,
+  onSaved,
+}: {
+  kind: DeviceKind
+  open: boolean
+  existing: DeviceItem[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [deviceId, setDeviceId] = useState('')
+  const [name, setName] = useState('')
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    setDeviceId('')
+    setName('')
+    setHost('')
+    setPort('')
+    setError('')
+    setSaving(false)
+  }, [open])
+
+  if (!open) return null
+
+  const submit = async () => {
+    const id = deviceId.trim()
+    if (!id) {
+      setError('设备 ID 必填')
+      return
+    }
+    if (existing.some((d) => d.device_id === id)) {
+      setError(`设备 ID 已存在：${id}（请先删除原记录，或换一个 ID）`)
+      return
+    }
+    const portNum = port.trim() ? Number(port.trim()) : 0
+    if (port.trim() && (!Number.isInteger(portNum) || portNum < 0 || portNum > 65535)) {
+      setError('端口必须是 0-65535 的整数')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      await api.manualRegister(kind, {
+        device_id: id,
+        name: name.trim(),
+        host: host.trim(),
+        port: portNum,
+      })
+      onSaved()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '注册失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal modal--form" onClick={(e) => e.stopPropagation()}>
+        <h3 className="modal__title">手动注册 {KIND_LABEL[kind]}</h3>
+        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
+          用于登记现场还没部署客户端的设备。
+          <strong style={{ color: 'var(--text)' }}>手动注册的设备不依赖心跳，默认一直在线</strong>
+          ，需要离线时在「设备详情」里切换。
+        </p>
+
+        <div className="bind-form">
+          <label className="bind-field">
+            <span className="bind-field__label">
+              设备 ID <span className="required">*</span>
+            </span>
+            <input
+              value={deviceId}
+              onChange={(e) => setDeviceId(e.target.value)}
+              placeholder={kind === 'aoi' ? '如 mis-aoi-07' : '如 mis-infer-08'}
+              maxLength={64}
+              autoFocus
+            />
+          </label>
+
+          <label className="bind-field">
+            <span className="bind-field__label">名称</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="如 产线A-贴片机"
+              maxLength={128}
+            />
+          </label>
+
+          <div className="bind-row">
+            <label className="bind-field">
+              <span className="bind-field__label">地址</span>
+              <input
+                value={host}
+                onChange={(e) => setHost(e.target.value)}
+                placeholder="如 192.168.1.20"
+                maxLength={128}
+                className="mono"
+              />
+            </label>
+            <label className="bind-field bind-field--port">
+              <span className="bind-field__label">端口</span>
+              <input
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                placeholder={kind === 'aoi' ? '9007' : '9108'}
+                inputMode="numeric"
+                className="mono"
+              />
+            </label>
+          </div>
+        </div>
+
+        {error && <div className="form-error">{error}</div>}
+
+        <div className="bind-actions">
+          <span style={{ flex: 1 }} />
+          <button className="btn btn--sm" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn--sm btn--primary" onClick={submit} disabled={saving}>
+            {saving ? '注册中…' : '注册'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 设备详情弹窗：在线切换 + 手动注册设备可删除 */
+function DeviceDetailModal({
+  device,
+  open,
+  onClose,
+  onChanged,
+  onDeleted,
+}: {
+  device: DeviceItem | null
+  open: boolean
+  onClose: () => void
+  onChanged: () => void
+  onDeleted: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setBusy(false)
+    setError('')
+    setConfirming(false)
+  }, [open, device?.device_id])
+
+  if (!open || !device) return null
+
+  const d = device
+  const toggle = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.setDevicePresence(d.kind as DeviceKind, d.device_id, !d.online)
+      onChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '切换失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.unregisterDevice(d.kind as DeviceKind, d.device_id)
+      setConfirming(false)
+      onDeleted()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-mask" onClick={onClose}>
+      <div className="modal modal--detail" onClick={(e) => e.stopPropagation()}>
+        <div className="modal__head">
+          <h3 className="modal__title" style={{ margin: 0 }}>
+            设备详情
+          </h3>
+          <button className="icon-btn" onClick={onClose} title="关闭">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+
+        <div className="modal__body">
+          <div className="device-detail">
+            <div className="device-detail__row">
+              <span className="device-detail__label">设备 ID</span>
+              <span className="device-detail__value mono">{d.device_id}</span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">类型</span>
+              <span className="device-detail__value">{d.kind_label}</span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">名称</span>
+              <span className="device-detail__value">{d.name || '-'}</span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">地址</span>
+              <span className="device-detail__value mono">
+                {d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : '-'}
+              </span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">来源</span>
+              <span className="device-detail__value">
+                {d.manual ? (
+                  <span className="tag tag--manual">手动注册 · 无需心跳</span>
+                ) : (
+                  '客户端自动注册'
+                )}
+              </span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">版本</span>
+              <span className="device-detail__value mono">{d.version || '-'}</span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">最后心跳</span>
+              <span className="device-detail__value">
+                {d.manual ? '无需心跳' : ago(d.last_heartbeat_at)}
+                {!d.manual && (
+                  <span className="muted mono" style={{ marginLeft: 8, fontSize: 12 }}>
+                    {d.last_heartbeat_at?.replace('T', ' ')}
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">注册时间</span>
+              <span className="device-detail__value mono">
+                {d.registered_at?.replace('T', ' ')}
+              </span>
+            </div>
+          </div>
+
+          <div className="switch-row">
+            <div className="switch-row__text">
+              <div className="switch-row__title">
+                <span className={`status-dot ${d.online ? 'online' : 'offline'}`} />
+                {statusText(d)}
+                <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>
+                  {d.online ? '参与负载分配' : '不参与负载分配'}
+                </span>
+              </div>
+              <div className="switch-row__hint">
+                {d.manual
+                  ? '手动注册的设备不依赖心跳，默认在线；关闭开关即置为离线。'
+                  : '关闭开关会强制该设备离线（忽略心跳），用于维护期间暂停接入。'}
+              </div>
+            </div>
+            <div
+              className={`switch ${d.online ? 'on' : ''} ${busy ? 'switch--busy' : ''}`}
+              role="switch"
+              aria-checked={d.online}
+              title={d.online ? '切换为离线' : '切换为在线'}
+              onClick={busy ? undefined : toggle}
+            />
+          </div>
+
+          {error && <div className="form-error">{error}</div>}
+
+          {confirming && (
+            <div className="confirm-box">
+              <span>
+                确定删除 {d.device_id}？将同时清理它的负载分配记录，且无法恢复；需要时请重新手动注册。
+              </span>
+              <div className="confirm-box__actions">
+                <button className="btn btn--sm" onClick={() => setConfirming(false)}>
+                  取消
+                </button>
+                <button className="btn btn--sm btn--danger" onClick={remove} disabled={busy}>
+                  删除
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="modal__foot">
+          {d.manual ? (
+            <button
+              className="btn btn--sm btn--danger-ghost"
+              onClick={() => setConfirming(true)}
+              disabled={busy}
+            >
+              <Icon name="trash" size={13} />
+              <span style={{ marginLeft: 4 }}>删除设备</span>
+            </button>
+          ) : (
+            <span className="muted" style={{ fontSize: 12 }}>
+              自动注册的设备由客户端管理，如需移除请用 aoi rm / infer rm
+            </span>
+          )}
+          <span style={{ flex: 1 }} />
+          <button className="btn btn--sm" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Devices() {
   const [aoi, setAoi] = useState<DeviceList | null>(null)
   const [infer, setInfer] = useState<DeviceList | null>(null)
   const [load, setLoad] = useState<LoadBalanceState | null>(null)
   const [loadError, setLoadError] = useState('')
   const [bindOpen, setBindOpen] = useState(false)
+  const [manualKind, setManualKind] = useState<DeviceKind | null>(null)
+  const [detail, setDetail] = useState<DeviceItem | null>(null)
 
   const refresh = useCallback(() => {
     api.devices('aoi').then((r) => setAoi(r.data ?? null)).catch(() => {})
@@ -439,12 +794,22 @@ export default function Devices() {
 
   const offlineAfter = aoi?.offline_after ?? infer?.offline_after ?? 90
 
+  /** 刷新后同步详情弹窗里的设备（避免显示旧状态） */
+  useEffect(() => {
+    if (!detail) return
+    const pool = [...(aoi?.items ?? []), ...(infer?.items ?? [])]
+    const fresh = pool.find((d) => d.device_id === detail.device_id)
+    if (fresh && fresh !== detail) setDetail(fresh)
+    if (!fresh) setDetail(null)
+  }, [aoi, infer, detail])
+
   return (
     <div className="page">
       <div className="page__head">
         <h1 className="page__title">设备管理</h1>
         <p className="page__desc">
-          已接入的 AOI 客户端与 Infer 推理端；连续 {offlineAfter} 秒无心跳判定为离线，收到心跳或重新注册即恢复在线。
+          已接入的 AOI 客户端与 Infer 推理端；连续 {offlineAfter} 秒无心跳判定为离线。
+          手动注册的设备不依赖心跳、默认在线，点击任意一行查看详情。
         </p>
       </div>
 
@@ -471,11 +836,25 @@ export default function Devices() {
           <h3 className="panel__title" style={{ margin: 0 }}>
             AOI 客户端
           </h3>
-          <span className="muted">
-            在线 {aoi?.online ?? 0} / 共 {aoi?.total ?? 0}
-          </span>
+          <div className="panel-head__actions">
+            <span className="muted" style={{ marginRight: 10 }}>
+              在线 {aoi?.online ?? 0} / 共 {aoi?.total ?? 0}
+            </span>
+            <button
+              className="btn btn--sm"
+              onClick={() => setManualKind('aoi')}
+              title="手动注册 AOI 设备"
+            >
+              <Icon name="plus" size={13} />
+              <span style={{ marginLeft: 4 }}>手动注册</span>
+            </button>
+          </div>
         </div>
-        <DeviceTable list={aoi} empty="暂无 AOI 设备注册" />
+        <DeviceTable
+          list={aoi}
+          empty="暂无 AOI 设备注册"
+          onSelect={(d) => setDetail(d)}
+        />
       </div>
 
       <div className="panel">
@@ -483,11 +862,25 @@ export default function Devices() {
           <h3 className="panel__title" style={{ margin: 0 }}>
             Infer 推理端
           </h3>
-          <span className="muted">
-            在线 {infer?.online ?? 0} / 共 {infer?.total ?? 0}
-          </span>
+          <div className="panel-head__actions">
+            <span className="muted" style={{ marginRight: 10 }}>
+              在线 {infer?.online ?? 0} / 共 {infer?.total ?? 0}
+            </span>
+            <button
+              className="btn btn--sm"
+              onClick={() => setManualKind('infer')}
+              title="手动注册推理端"
+            >
+              <Icon name="plus" size={13} />
+              <span style={{ marginLeft: 4 }}>手动注册</span>
+            </button>
+          </div>
         </div>
-        <DeviceTable list={infer} empty="暂无 Infer 端注册" />
+        <DeviceTable
+          list={infer}
+          empty="暂无 Infer 端注册"
+          onSelect={(d) => setDetail(d)}
+        />
       </div>
 
       <BindModal
@@ -496,6 +889,22 @@ export default function Devices() {
         infer={infer?.items ?? []}
         onClose={() => setBindOpen(false)}
         onChanged={refresh}
+      />
+
+      <ManualRegisterModal
+        kind={manualKind ?? 'aoi'}
+        open={manualKind !== null}
+        existing={manualKind === 'infer' ? infer?.items ?? [] : aoi?.items ?? []}
+        onClose={() => setManualKind(null)}
+        onSaved={refresh}
+      />
+
+      <DeviceDetailModal
+        device={detail}
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+        onChanged={refresh}
+        onDeleted={refresh}
       />
     </div>
   )

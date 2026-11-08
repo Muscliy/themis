@@ -570,6 +570,15 @@ a {
   font-size: 14px;
   cursor: pointer;
   transition: all 0.15s;
+  /* 图标 + 文字的按钮统一用 flex 居中：svg 默认按基线排，会显得偏下 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn > svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .btn:hover {
@@ -2068,9 +2077,35 @@ a {
   color: var(--danger);
 }
 
-/* 表单类弹窗（手动指定 / 手动注册） */
+/* 表单类弹窗（手动指定 / 手动注册）：头/体/底三段，底部按钮固定不随内容跳动 */
 .modal--form {
   width: 460px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal__hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 消息区固定高度：出现「已保存 / 错误」时不会把下方按钮顶走 */
+.modal__msg {
+  min-height: 24px;
+  margin-top: 8px;
+}
+
+.modal__msg > * {
+  margin-top: 0;
+}
+
+.bind-current--empty {
+  background: transparent;
+  color: var(--text-tertiary);
 }
 
 .bind-row {

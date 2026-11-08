@@ -71,7 +71,7 @@ function DeviceTable({
                 <span className={d.online ? 'status-text online' : 'status-text'}>
                   {statusText(d)}
                 </span>
-                {d.manual && <span className="tag tag--manual">手动注册 · 无需心跳</span>}
+                {d.manual && <span className="tag tag--manual">手动注册</span>}
               </td>
               <td className="mono">{d.device_id}</td>
               <td>{d.name || '-'}</td>
@@ -79,7 +79,7 @@ function DeviceTable({
                 {d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : '-'}
               </td>
               <td className="mono">{d.version || '-'}</td>
-              <td className="mono">{d.manual ? '无需心跳' : ago(d.last_heartbeat_at)}</td>
+              <td className="mono">{d.manual ? '-' : ago(d.last_heartbeat_at)}</td>
               <td className="mono">{d.registered_at?.replace('T', ' ')}</td>
             </tr>
           ))}
@@ -344,93 +344,109 @@ function BindModal({
   return (
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal--form" onClick={(e) => e.stopPropagation()}>
-        <h3 className="modal__title">手动指定负载</h3>
-        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
-          手动建立 AOI → 推理机的固定映射，优先级最高，均衡器不会改动它。
-        </p>
-
-        <div className="bind-form">
-          <label className="bind-field">
-            <span className="bind-field__label">AOI 设备</span>
-            <select value={aoiId} onChange={(e) => pickAoi(e.target.value)}>
-              <option value="">选择 AOI…</option>
-              {aoi.map((d) => (
-                <option key={d.device_id} value={d.device_id}>
-                  {d.device_id}
-                  {d.online ? '' : '（离线）'}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="bind-field">
-            <span className="bind-field__label">目标推理机</span>
-            <select value={inferId} onChange={(e) => setInferId(e.target.value)}>
-              <option value="">选择推理机…</option>
-              {infer.map((d) => (
-                <option key={d.device_id} value={d.device_id}>
-                  {d.device_id}
-                  {d.online ? '' : '（离线）'}
-                  {d.host ? ` · ${d.host}:${d.port}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="bind-field">
-            <span className="bind-field__label">备注（可选）</span>
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="如：产线 A 固定、炉前专用"
-              maxLength={256}
-            />
-          </label>
+        <div className="modal__head">
+          <h3 className="modal__title" style={{ margin: 0 }}>
+            手动指定负载
+          </h3>
+          <button className="icon-btn" onClick={onClose} title="关闭">
+            <Icon name="close" size={16} />
+          </button>
         </div>
 
-        {current && (
-          <div className="bind-current">
-            当前已手动指定：{current.aoi_device_id} → {current.infer_device_id}
-            {current.note ? `（${current.note}）` : ''}
-          </div>
-        )}
+        <div className="modal__body">
+          <p className="muted modal__hint">
+            手动建立 AOI → 推理机的固定映射，优先级最高，均衡器不会改动它。
+          </p>
 
-        {done && <div className="bind-done">{done}</div>}
-        {error && <div className="form-error">{error}</div>}
+          <div className="bind-form">
+            <label className="bind-field">
+              <span className="bind-field__label">AOI 设备</span>
+              <select value={aoiId} onChange={(e) => pickAoi(e.target.value)}>
+                <option value="">选择 AOI…</option>
+                {aoi.map((d) => (
+                  <option key={d.device_id} value={d.device_id}>
+                    {d.device_id}
+                    {d.online ? '' : '（离线）'}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-        {confirming ? (
-          <div className="confirm-box">
-            <span>
-              确定解除 {aoiId} 的手动指定？解除后由负载策略动态分配。
-            </span>
-            <div className="confirm-box__actions">
-              <button className="btn btn--sm" onClick={() => setConfirming(false)}>
-                取消
-              </button>
-              <button className="btn btn--sm btn--danger" onClick={remove} disabled={saving}>
-                解除
-              </button>
-            </div>
+            <label className="bind-field">
+              <span className="bind-field__label">目标推理机</span>
+              <select value={inferId} onChange={(e) => setInferId(e.target.value)}>
+                <option value="">选择推理机…</option>
+                {infer.map((d) => (
+                  <option key={d.device_id} value={d.device_id}>
+                    {d.device_id}
+                    {d.online ? '' : '（离线）'}
+                    {d.host ? ` · ${d.host}:${d.port}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="bind-field">
+              <span className="bind-field__label">备注（可选）</span>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="如：产线 A 固定、炉前专用"
+                maxLength={256}
+              />
+            </label>
           </div>
-        ) : (
-          <div className="bind-actions">
-            {current && (
-              <button
-                className="btn btn--sm btn--danger-ghost"
-                onClick={() => setConfirming(true)}
-              >
-                解除指定
-              </button>
+
+          {/* 固定占位：选中 AOI 前后高度一致，底部按钮不会跳动 */}
+          <div className={current ? 'bind-current' : 'bind-current bind-current--empty'}>
+            {current ? (
+              <>
+                当前已手动指定：{current.aoi_device_id} → {current.infer_device_id}
+                {current.note ? `（${current.note}）` : ''}
+              </>
+            ) : (
+              '当前未手动指定，保存后由负载策略动态分配'
             )}
-            <span style={{ flex: 1 }} />
-            <button className="btn btn--sm" onClick={onClose}>
-              关闭
-            </button>
-            <button className="btn btn--sm btn--primary" onClick={save} disabled={saving}>
-              {saving ? '保存中…' : '保存'}
-            </button>
           </div>
-        )}
+
+          <div className="modal__msg">
+            {done && <span className="bind-done">{done}</span>}
+            {error && <span className="form-error">{error}</span>}
+          </div>
+
+          {confirming && (
+            <div className="confirm-box">
+              <span>确定解除 {aoiId} 的手动指定？解除后由负载策略动态分配。</span>
+              <div className="confirm-box__actions">
+                <button className="btn btn--sm" onClick={() => setConfirming(false)}>
+                  取消
+                </button>
+                <button className="btn btn--sm btn--danger" onClick={remove} disabled={saving}>
+                  解除
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="modal__foot">
+          <button
+            className="btn btn--sm btn--danger-ghost"
+            onClick={() => setConfirming(true)}
+            // 始终占位，仅在没有绑定时隐藏，避免底部按钮左右跳动
+            style={{ visibility: current ? 'visible' : 'hidden' }}
+            disabled={!current}
+          >
+            解除指定
+          </button>
+          <span style={{ flex: 1 }} />
+          <button className="btn btn--sm" onClick={onClose}>
+            关闭
+          </button>
+          <button className="btn btn--sm btn--primary" onClick={save} disabled={saving}>
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -505,64 +521,76 @@ function ManualRegisterModal({
   return (
     <div className="modal-mask" onClick={onClose}>
       <div className="modal modal--form" onClick={(e) => e.stopPropagation()}>
-        <h3 className="modal__title">手动注册 {KIND_LABEL[kind]}</h3>
-        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
-          用于登记现场还没部署客户端的设备。
-          <strong style={{ color: 'var(--text)' }}>手动注册的设备不依赖心跳，默认一直在线</strong>
-          ，需要离线时在「设备详情」里切换。
-        </p>
+        <div className="modal__head">
+          <h3 className="modal__title" style={{ margin: 0 }}>
+            手动注册 {KIND_LABEL[kind]}
+          </h3>
+          <button className="icon-btn" onClick={onClose} title="关闭">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
 
-        <div className="bind-form">
-          <label className="bind-field">
-            <span className="bind-field__label">
-              设备 ID <span className="required">*</span>
-            </span>
-            <input
-              value={deviceId}
-              onChange={(e) => setDeviceId(e.target.value)}
-              placeholder={kind === 'aoi' ? '如 mis-aoi-07' : '如 mis-infer-08'}
-              maxLength={64}
-              autoFocus
-            />
-          </label>
+        <div className="modal__body">
+          <p className="muted modal__hint">
+            用于登记现场还没部署客户端的设备。
+            <strong style={{ color: 'var(--text)' }}>手动注册的设备不依赖心跳，默认一直在线</strong>
+            ，需要离线时在「设备详情」里切换。
+          </p>
 
-          <label className="bind-field">
-            <span className="bind-field__label">名称</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="如 产线A-贴片机"
-              maxLength={128}
-            />
-          </label>
-
-          <div className="bind-row">
+          <div className="bind-form">
             <label className="bind-field">
-              <span className="bind-field__label">地址</span>
+              <span className="bind-field__label">
+                设备 ID <span className="required">*</span>
+              </span>
               <input
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="如 192.168.1.20"
+                value={deviceId}
+                onChange={(e) => setDeviceId(e.target.value)}
+                placeholder={kind === 'aoi' ? '如 mis-aoi-07' : '如 mis-infer-08'}
+                maxLength={64}
+                autoFocus
+              />
+            </label>
+
+            <label className="bind-field">
+              <span className="bind-field__label">名称</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="如 产线A-贴片机"
                 maxLength={128}
-                className="mono"
               />
             </label>
-            <label className="bind-field bind-field--port">
-              <span className="bind-field__label">端口</span>
-              <input
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder={kind === 'aoi' ? '9007' : '9108'}
-                inputMode="numeric"
-                className="mono"
-              />
-            </label>
+
+            <div className="bind-row">
+              <label className="bind-field">
+                <span className="bind-field__label">地址</span>
+                <input
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="如 192.168.1.20"
+                  maxLength={128}
+                  className="mono"
+                />
+              </label>
+              <label className="bind-field bind-field--port">
+                <span className="bind-field__label">端口</span>
+                <input
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder={kind === 'aoi' ? '9007' : '9108'}
+                  inputMode="numeric"
+                  className="mono"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="modal__msg">
+            {error && <span className="form-error">{error}</span>}
           </div>
         </div>
 
-        {error && <div className="form-error">{error}</div>}
-
-        <div className="bind-actions">
+        <div className="modal__foot">
           <span style={{ flex: 1 }} />
           <button className="btn btn--sm" onClick={onClose}>
             取消
@@ -667,11 +695,7 @@ function DeviceDetailModal({
             <div className="device-detail__row">
               <span className="device-detail__label">来源</span>
               <span className="device-detail__value">
-                {d.manual ? (
-                  <span className="tag tag--manual">手动注册 · 无需心跳</span>
-                ) : (
-                  '客户端自动注册'
-                )}
+                {d.manual ? <span className="tag tag--manual">手动注册</span> : '客户端自动注册'}
               </span>
             </div>
             <div className="device-detail__row">
@@ -681,7 +705,7 @@ function DeviceDetailModal({
             <div className="device-detail__row">
               <span className="device-detail__label">最后心跳</span>
               <span className="device-detail__value">
-                {d.manual ? '无需心跳' : ago(d.last_heartbeat_at)}
+                {d.manual ? '-' : ago(d.last_heartbeat_at)}
                 {!d.manual && (
                   <span className="muted mono" style={{ marginLeft: 8, fontSize: 12 }}>
                     {d.last_heartbeat_at?.replace('T', ' ')}
@@ -786,11 +810,16 @@ export default function Devices() {
       .catch((e) => setLoadError(e instanceof Error ? e.message : '加载失败'))
   }, [])
 
+  // 弹窗打开时暂停后台轮询：数据一刷新就会重渲染，
+  // 原生 select 的下拉会被打断，按钮位置也可能在按下与抬起之间变化（表现为点不动/卡顿）
+  const modalOpen = bindOpen || manualKind !== null || detail !== null
+
   useEffect(() => {
     refresh()
+    if (modalOpen) return
     const timer = window.setInterval(refresh, REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [refresh])
+  }, [refresh, modalOpen])
 
   const offlineAfter = aoi?.offline_after ?? infer?.offline_after ?? 90
 

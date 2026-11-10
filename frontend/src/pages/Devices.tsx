@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import {
   api,
@@ -25,6 +25,103 @@ function ago(iso: string): string {
   const h = Math.floor(m / 60)
   if (h < 24) return `${h} 小时前`
   return `${Math.floor(h / 24)} 天前`
+}
+
+export interface PickerOption {
+  value: string
+  label: string
+  hint?: string
+}
+
+/**
+ * 自绘下拉选择器。
+ *
+ * 不用原生 <select>：macOS 上它的下拉是独立的系统弹层，选完后可能短暂残留并吃掉点击，
+ * 表现为「选完列表项后按钮点不动、像被冻结」。自绘列表在页面内渲染，纯本地交互，
+ * 不依赖系统弹层；列表向下展开（不绝对定位），也避免被弹窗的滚动区域裁掉。
+ */
+function Picker({
+  value,
+  options,
+  placeholder,
+  onChange,
+  up = false,
+}: {
+  value: string
+  options: PickerOption[]
+  placeholder: string
+  onChange: (v: string) => void
+  /** 列表向上展开（靠底部的字段用，避免盖住弹窗底部按钮） */
+  up?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDocDown = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDocDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const selected = options.find((o) => o.value === value)
+
+  return (
+    <div
+      className={`picker${open ? ' picker--open' : ''}${up ? ' picker--up' : ''}`}
+      ref={boxRef}
+    >
+      <button
+        type="button"
+        className="picker__control"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className={`picker__value mono${selected ? '' : ' picker__value--empty'}`}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <span className={`picker__caret${open ? ' picker__caret--up' : ''}`}>
+          <Icon name="chevron" size={14} />
+        </span>
+      </button>
+
+      {open && (
+        <div className="picker__list" role="listbox">
+          {options.length === 0 && <div className="picker__empty">暂无可选设备</div>}
+          {options.map((o) => {
+            const active = o.value === value
+            return (
+              <button
+                type="button"
+                key={o.value}
+                role="option"
+                aria-selected={active}
+                className={`picker__option${active ? ' picker__option--active' : ''}`}
+                onClick={() => {
+                  onChange(o.value)
+                  setOpen(false)
+                }}
+              >
+                <span className="picker__option-label mono">{o.label}</span>
+                {o.hint && <span className="picker__option-hint">{o.hint}</span>}
+                {active && <Icon name="check" size={13} />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function statusText(d: DeviceItem): string {
@@ -359,32 +456,36 @@ function BindModal({
           </p>
 
           <div className="bind-form">
-            <label className="bind-field">
+            <div className="bind-field">
               <span className="bind-field__label">AOI 设备</span>
-              <select value={aoiId} onChange={(e) => pickAoi(e.target.value)}>
-                <option value="">选择 AOI…</option>
-                {aoi.map((d) => (
-                  <option key={d.device_id} value={d.device_id}>
-                    {d.device_id}
-                    {d.online ? '' : '（离线）'}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Picker
+                value={aoiId}
+                placeholder="选择 AOI…"
+                options={aoi.map((d) => ({
+                  value: d.device_id,
+                  label: d.device_id,
+                  hint: d.online ? '' : '离线',
+                }))}
+                onChange={pickAoi}
+              />
+            </div>
 
-            <label className="bind-field">
+            <div className="bind-field">
               <span className="bind-field__label">目标推理机</span>
-              <select value={inferId} onChange={(e) => setInferId(e.target.value)}>
-                <option value="">选择推理机…</option>
-                {infer.map((d) => (
-                  <option key={d.device_id} value={d.device_id}>
-                    {d.device_id}
-                    {d.online ? '' : '（离线）'}
-                    {d.host ? ` · ${d.host}:${d.port}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Picker
+                up
+                value={inferId}
+                placeholder="选择推理机…"
+                options={infer.map((d) => ({
+                  value: d.device_id,
+                  label: d.device_id,
+                  hint: [d.online ? '' : '离线', d.host ? `${d.host}:${d.port}` : '']
+                    .filter(Boolean)
+                    .join(' · '),
+                }))}
+                onChange={setInferId}
+              />
+            </div>
 
             <label className="bind-field">
               <span className="bind-field__label">备注（可选）</span>

@@ -2077,14 +2077,18 @@ a {
   color: var(--danger);
 }
 
-/* 表单类弹窗（手动指定 / 手动注册）：头/体/底三段，底部按钮固定不随内容跳动 */
+/* 表单类弹窗（手动指定 / 手动注册）：头/体/底三段，底部按钮固定不随内容跳动。
+   overflow 保持 visible，让自绘下拉能浮在内容之上而不被裁剪。 */
 .modal--form {
   width: 460px;
-  max-height: 86vh;
   display: flex;
   flex-direction: column;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
+}
+
+.modal--form .modal__body {
+  overflow: visible;
 }
 
 .modal__hint {
@@ -2225,4 +2229,132 @@ a {
 .switch--busy {
   opacity: 0.5;
   pointer-events: none;
+}
+
+/* ---------- 自绘下拉（替代原生 select，避免系统弹层残留拦截点击） ---------- */
+.picker {
+  position: relative;
+  display: block;
+}
+
+.picker__control {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.picker__control:hover {
+  border-color: var(--border-strong);
+}
+
+.picker--open .picker__control {
+  border-color: var(--brand);
+}
+
+.picker__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker__value--empty {
+  color: var(--text-tertiary);
+}
+
+.picker__caret {
+  display: inline-flex;
+  color: var(--text-tertiary);
+  transition: transform 0.15s;
+}
+
+.picker__caret--up {
+  transform: rotate(180deg);
+}
+
+/* 绝对定位：展开/收起不改变弹窗高度，底部按钮永远不动 */
+.picker__list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 靠底部的字段向上展开，避免盖住弹窗底部按钮 */
+.picker--up .picker__list {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.picker__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker__option:hover {
+  background: var(--bg);
+}
+
+.picker__option--active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.picker__option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker__option-hint {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.picker__option--active .picker__option-hint {
+  color: var(--brand);
+  opacity: 0.75;
+}
+
+.picker__empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
 }

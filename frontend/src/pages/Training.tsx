@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EChartsOption } from 'echarts'
+import Picker from '../components/Picker'
 import {
   api,
   scenarioLabel,
@@ -591,17 +592,19 @@ export default function Training() {
                 onChange={(e) => setParams({ ...params, learning_rate: Number(e.target.value) })}
               />
             </label>
-            <label className="param-item">
+            <div className="param-item">
               <span>优化器 optimizer</span>
-              <select
+              <Picker
                 value={params.optimizer}
-                onChange={(e) => setParams({ ...params, optimizer: e.target.value })}
-              >
-                <option value="Adam">Adam</option>
-                <option value="AdamW">AdamW</option>
-                <option value="SGD">SGD</option>
-              </select>
-            </label>
+                ariaLabel="优化器"
+                onChange={(v) => setParams({ ...params, optimizer: v })}
+                options={[
+                  { value: 'Adam', label: 'Adam' },
+                  { value: 'AdamW', label: 'AdamW' },
+                  { value: 'SGD', label: 'SGD' },
+                ]}
+              />
+            </div>
             <div className="param-item">
               <span>数据增强</span>
               <div
@@ -859,18 +862,14 @@ export default function Training() {
             <p className="muted" style={{ marginBottom: 12 }}>
               选择一台推理机进行测试，测试机器不参与后续正式发布
             </p>
-            <select
-              className="select"
-              style={{ width: '100%', marginBottom: 16 }}
+            <Picker
+              up
               value={deployNode}
-              onChange={(e) => setDeployNode(e.target.value)}
-            >
-              {INFERENCE_NODES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              ariaLabel="目标推理机"
+              onChange={setDeployNode}
+              style={{ width: '100%', marginBottom: 16 }}
+              options={INFERENCE_NODES.map((n) => ({ value: n, label: n }))}
+            />
             <div className="modal__actions">
               <button className="btn" onClick={() => setDeployTarget(null)}>
                 取消
@@ -970,16 +969,20 @@ export default function Training() {
                 placeholder="如：炉前 10 月数据集"
               />
             </label>
-            <label className="param-item" style={{ display: 'block', marginBottom: 12 }}>
+            <div className="param-item" style={{ display: 'block', marginBottom: 12 }}>
               <span>场景</span>
-              <select
+              <Picker
+                up
                 value={uploadForm.scenario}
-                onChange={(e) => setUploadForm({ ...uploadForm, scenario: e.target.value })}
-              >
-                <option value="pre_reflow">炉前</option>
-                <option value="post_reflow">炉后</option>
-              </select>
-            </label>
+                ariaLabel="场景"
+                onChange={(v) => setUploadForm({ ...uploadForm, scenario: v })}
+                style={{ width: '100%' }}
+                options={[
+                  { value: 'pre_reflow', label: '炉前' },
+                  { value: 'post_reflow', label: '炉后' },
+                ]}
+              />
+            </div>
             <label className="param-item" style={{ display: 'block', marginBottom: 16 }}>
               <span>样本数</span>
               <input

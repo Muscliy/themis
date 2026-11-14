@@ -8,6 +8,7 @@ import {
   type TrendItem,
 } from '../api/client'
 import Chart from '../components/Chart'
+import Picker from '../components/Picker'
 
 export default function Analytics() {
   const [scenario, setScenario] = useState('')
@@ -77,15 +78,16 @@ export default function Analytics() {
           <h1 className="page__title">可视化分析</h1>
           <p className="page__desc">缺陷 Pareto · 趋势 · 过杀率 · 模型指标（mock）</p>
         </div>
-        <select
-          className="select"
+        <Picker
           value={scenario}
-          onChange={(e) => setScenario(e.target.value)}
-        >
-          <option value="">全部场景</option>
-          <option value="pre_reflow">炉前</option>
-          <option value="post_reflow">炉后</option>
-        </select>
+          onChange={setScenario}
+          ariaLabel="场景筛选"
+          options={[
+            { value: '', label: '全部场景' },
+            { value: 'pre_reflow', label: '炉前' },
+            { value: 'post_reflow', label: '炉后' },
+          ]}
+        />
       </div>
 
       <div className="stat-grid">

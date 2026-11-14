@@ -7,6 +7,7 @@ import {
   type ReviewStats,
   type RoiItem,
 } from '../api/client'
+import Picker from '../components/Picker'
 
 interface Detail {
   record: ReviewRecord
@@ -138,18 +139,19 @@ export default function Review() {
           <p className="page__desc">AOI 推送 NG → 异步 AI 复判 → 低置信度转人工最终判定</p>
         </div>
         <div className="review-toolbar">
-          <select
-            className="select"
+          <Picker
             value={scenario}
-            onChange={(e) => {
-              setScenario(e.target.value)
+            ariaLabel="场景筛选"
+            onChange={(v) => {
+              setScenario(v)
               setSelectedId(null)
             }}
-          >
-            <option value="">全部场景</option>
-            <option value="pre_reflow">炉前</option>
-            <option value="post_reflow">炉后</option>
-          </select>
+            options={[
+              { value: '', label: '全部场景' },
+              { value: 'pre_reflow', label: '炉前' },
+              { value: 'post_reflow', label: '炉后' },
+            ]}
+          />
           <button className="btn btn--primary" onClick={simulate} disabled={simulating}>
             {simulating ? '复判中…' : '模拟 AOI 推送 NG'}
           </button>
@@ -268,18 +270,15 @@ export default function Review() {
               <div className="review-detail__actions">
                 {correcting ? (
                   <div className="infer-control" style={{ marginBottom: 0 }}>
-                    <select
-                      className="select"
+                    <Picker
                       value={corrected}
-                      onChange={(e) => setCorrected(e.target.value)}
-                    >
-                      <option value="">选择缺陷类型</option>
-                      {scenarioDefects.map((d) => (
-                        <option key={d.code} value={d.code}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setCorrected}
+                      ariaLabel="缺陷类型"
+                      options={[
+                        { value: '', label: '选择缺陷类型' },
+                        ...scenarioDefects.map((d) => ({ value: d.code, label: d.name })),
+                      ]}
+                    />
                     <button
                       className="btn btn--primary"
                       disabled={!corrected || submitting}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon, { type IconName } from '../components/Icon'
+import Picker from '../components/Picker'
 import { api, type SystemConfigSnapshot } from '../api/client'
 
 /** 运行模式 → 图标 */
@@ -174,17 +175,16 @@ export default function Settings() {
             <span className="muted">1 台推理机服务 N 台 AOI 设备，决定设备管理页的分配结果</span>
           </div>
           <div className="policy-row">
-            <select
+            <Picker
               value={loadPolicy}
-              onChange={(e) => setLoadPolicy(e.target.value)}
-              aria-label="负载策略"
-            >
-              {policies.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}（{p.desc}）
-                </option>
-              ))}
-            </select>
+              onChange={setLoadPolicy}
+              ariaLabel="负载策略"
+              options={policies.map((p) => ({
+                value: p.value,
+                label: p.label,
+                hint: p.desc,
+              }))}
+            />
             <span className="muted policy-row__hint">
               {runMode === 'direct'
                 ? '直连模式下，AOI 直接请求该推理机地址'

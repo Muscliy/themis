@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, scenarioLabel, type InferenceJob } from '../api/client'
+import Picker from '../components/Picker'
 
 export default function Inference() {
   const [scenario, setScenario] = useState('pre_reflow')
@@ -34,14 +35,15 @@ export default function Inference() {
       <div className="panel">
         <h3 className="panel__title">触发推理</h3>
         <div className="infer-control">
-          <select
-            className="select"
+          <Picker
             value={scenario}
-            onChange={(e) => setScenario(e.target.value)}
-          >
-            <option value="pre_reflow">炉前</option>
-            <option value="post_reflow">炉后</option>
-          </select>
+            onChange={setScenario}
+            ariaLabel="场景"
+            options={[
+              { value: 'pre_reflow', label: '炉前' },
+              { value: 'post_reflow', label: '炉后' },
+            ]}
+          />
           <button className="btn btn--primary" onClick={trigger} disabled={running}>
             {running ? '推理中…' : '开始推理'}
           </button>

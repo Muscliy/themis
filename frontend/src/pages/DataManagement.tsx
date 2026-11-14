@@ -9,6 +9,7 @@ import {
   type RoiItem,
   type InferenceResultItem,
 } from '../api/client'
+import Picker from '../components/Picker'
 
 const fmtNum = (v?: number, digits = 2): string =>
   v === undefined || v === null || Number.isNaN(v) ? '-' : v.toFixed(digits)
@@ -90,45 +91,38 @@ export default function DataManagement() {
       <p className="page__desc">AOI检测记录，与ROI数据</p>
 
       <div className="filter-bar">
-        <select
-          className="select"
+        <Picker
           value={filters.scenario}
-          onChange={(e) => set('scenario', e.target.value)}
-        >
-          <option value="">全部场景</option>
-          {meta &&
-            Object.entries(meta).map(([code, s]) => (
-              <option key={code} value={code}>
-                {s.name}
-              </option>
-            ))}
-        </select>
+          onChange={(v) => set('scenario', v)}
+          ariaLabel="场景筛选"
+          options={[
+            { value: '', label: '全部场景' },
+            ...Object.entries(meta ?? {}).map(([code, s]) => ({
+              value: code,
+              label: s.name,
+            })),
+          ]}
+        />
 
-        <select
-          className="select"
+        <Picker
           value={filters.defect_type}
-          onChange={(e) => set('defect_type', e.target.value)}
-        >
-          <option value="">全部缺陷类型</option>
-          {defectOptions.map((d) => (
-            <option key={d.code} value={d.code}>
-              {d.name}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => set('defect_type', v)}
+          ariaLabel="缺陷类型筛选"
+          options={[
+            { value: '', label: '全部缺陷类型' },
+            ...defectOptions.map((d) => ({ value: d.code, label: d.name })),
+          ]}
+        />
 
-        <select
-          className="select"
+        <Picker
           value={filters.line}
-          onChange={(e) => set('line', e.target.value)}
-        >
-          <option value="">全部线体</option>
-          {['L1', 'L2', 'L3'].map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => set('line', v)}
+          ariaLabel="线体筛选"
+          options={[
+            { value: '', label: '全部线体' },
+            ...['L1', 'L2', 'L3'].map((l) => ({ value: l, label: l })),
+          ]}
+        />
 
         <input
           className="input"

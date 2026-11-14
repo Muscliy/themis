@@ -2231,16 +2231,17 @@ a {
   pointer-events: none;
 }
 
-/* ---------- 自绘下拉（替代原生 select，避免系统弹层残留拦截点击） ---------- */
+/* ---------- 自绘下拉（全站统一，替代原生 select） ---------- */
 .picker {
   position: relative;
-  display: block;
+  display: inline-flex;
+  max-width: 100%;
 }
 
 .picker__control {
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2249,10 +2250,17 @@ a {
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.15s;
+}
+
+/* 弹窗表单内用 34px，和 .bind-field input 对齐 */
+.picker--sm .picker__control {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 
 .picker__control:hover {
@@ -2263,20 +2271,38 @@ a {
   border-color: var(--brand);
 }
 
-.picker__value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.picker--disabled .picker__control {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
-.picker__value--empty {
+/* 最宽选项占位 + 当前值叠放同一格：宽度稳定，不随选中项变化 */
+.picker__value {
+  display: inline-grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.picker__measure,
+.picker__current {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker__measure {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.picker__current--empty {
   color: var(--text-tertiary);
 }
 
 .picker__caret {
   display: inline-flex;
+  flex-shrink: 0;
   color: var(--text-tertiary);
   transition: transform 0.15s;
 }
@@ -2285,19 +2311,20 @@ a {
   transform: rotate(180deg);
 }
 
-/* 绝对定位：展开/收起不改变弹窗高度，底部按钮永远不动 */
+/* 绝对定位：展开/收起不改变容器高度，下方按钮永远不动 */
 .picker__list {
   position: absolute;
   left: 0;
   right: 0;
   top: calc(100% + 6px);
   z-index: 20;
+  min-width: 160px;
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-  max-height: 210px;
+  max-height: 240px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2357,4 +2384,30 @@ a {
   text-align: center;
   font-size: 12.5px;
   color: var(--text-tertiary);
+}
+
+/* 下拉在各类容器里的尺寸对齐（跟同行的 input / select 一致） */
+.bind-field .picker,
+.param-item .picker {
+  width: 100%;
+}
+
+.param-item .picker__control {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.policy-row .picker {
+  min-width: 240px;
+}
+
+.policy-row .picker__control {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.filter-bar .picker {
+  max-width: 240px;
 }

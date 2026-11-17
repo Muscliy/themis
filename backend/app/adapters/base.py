@@ -20,7 +20,9 @@ class CanonicalROI:
     w: int = 0
     h: int = 0
     defect_type: str = ""
+    # AOI 上报的缺陷图（jpeg/png…）；为空时落库会生成占位 SVG
     image: bytes | None = None
+    image_content_type: str = ""
 
 
 @dataclass

@@ -55,6 +55,84 @@ def _roi_to_dict(roi: ROI) -> dict:
     }
 
 
+def _detect_image(data: bytes, content_type: str = "") -> tuple[str, str]:
+    """按文件头判断图片类型，返回 (扩展名, MIME)；识别不出时按声明的 content-type 兜底。"""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg", "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png", "image/png"
+    if data.startswith(b"GIF8"):
+        return "gif", "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp", "image/webp"
+    if data.startswith(b"BM"):
+        return "bmp", "image/bmp"
+    if b"<svg" in data[:512]:
+        return "svg", "image/svg+xml"
+
+    ct = (content_type or "").lower()
+    for name, ext, mime in (
+        ("png", "png", "image/png"),
+        ("webp", "webp", "image/webp"),
+        ("gif", "gif", "image/gif"),
+        ("bmp", "bmp", "image/bmp"),
+        ("svg", "svg", "image/svg+xml"),
+    ):
+        if name in ct:
+            return ext, mime
+    return "jpg", "image/jpeg"
+
+
+def _image_size(data: bytes) -> tuple[int, int]:
+    """读取 jpeg / png 的像素尺寸（不引入 Pillow）；识别不出返回 (0, 0)。"""
+    try:
+        if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) > 24:
+            return (
+                int.from_bytes(data[16:20], "big"),
+                int.from_bytes(data[20:24], "big"),
+            )
+        if data.startswith(b"\xff\xd8"):
+            i, n = 2, len(data)
+            sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+            while i + 9 < n:
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = data[i + 1]
+                if marker in sof:
+                    return (
+                        int.from_bytes(data[i + 7 : i + 9], "big"),
+                        int.from_bytes(data[i + 5 : i + 7], "big"),
+                    )
+                if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+                    i += 2
+                    continue
+                seg_len = int.from_bytes(data[i + 2 : i + 4], "big")
+                i += 2 + seg_len if seg_len >= 2 else 2
+    except Exception:  # 尺寸解析失败不影响落库
+        pass
+    return 0, 0
+
+
+async def _store_roi_image(
+    storage, record: InspectionRecord, roi: ROI, data: bytes, content_type: str = ""
+) -> str:
+    """把 ROI 图落到对象存储并返回 key。
+
+    有真实缺陷图就存原图（按 record 分目录，便于管理维护：data/roi/roi/<record>/<roi>.<ext>）；
+    没有就生成一张占位 SVG，保证详情页总有图可看。
+    """
+    if data:
+        ext, mime = _detect_image(data, content_type)
+        key = f"roi/{record.id}/{roi.id}.{ext}"
+        await storage.put(key, data, mime)
+        return key
+
+    key = f"roi/{record.id}/{roi.id}.svg"
+    await storage.put(key, _placeholder_svg(record, roi).encode(), "image/svg+xml")
+    return key
+
+
 def _placeholder_svg(record: InspectionRecord, roi: ROI) -> str:
     w, h = max(roi.w, 40), max(roi.h, 40)
     label = record.defect_name
@@ -160,19 +238,23 @@ async def create_record(db: AsyncSession, cr: CanonicalRecord) -> dict:
     await db.flush()
 
     for r in cr.rois:
+        w, h = r.w, r.h
+        # 只有图没有坐标时（AOI 只上报裁剪图），用图片像素尺寸补全，详情页才不会显示 0×0
+        if r.image and (not w or not h):
+            w, h = _image_size(r.image)
         roi = ROI(
             record_id=record.id,
             x=r.x,
             y=r.y,
-            w=r.w,
-            h=r.h,
+            w=w,
+            h=h,
             defect_type=r.defect_type,
         )
         db.add(roi)
         await db.flush()
-        key = f"roi/{roi.id}.svg"
-        await storage.put(key, _placeholder_svg(record, roi).encode(), "image/svg+xml")
-        roi.image_key = key
+        roi.image_key = await _store_roi_image(
+            storage, record, roi, r.image or b"", r.image_content_type
+        )
 
     await db.commit()
     await db.refresh(record)
@@ -235,9 +317,7 @@ async def seed_records(
             )
             db.add(roi)
             await db.flush()
-            key = f"roi/{roi.id}.svg"
-            await storage.put(key, _placeholder_svg(record, roi).encode(), "image/svg+xml")
-            roi.image_key = key
+            roi.image_key = await _store_roi_image(storage, record, roi, b"")
             total += 1
 
     await db.commit()

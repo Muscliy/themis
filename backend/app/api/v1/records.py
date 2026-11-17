@@ -17,6 +17,17 @@ from app.storage.base import get_storage
 
 router = APIRouter()
 
+# ROI 图片落盘扩展名 → MIME
+IMAGE_MEDIA_TYPES = {
+    "svg": "image/svg+xml",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "bmp": "image/bmp",
+}
+
 
 class RecordImport(BaseModel):
     vendor: str = "generic_json"
@@ -89,4 +100,7 @@ async def roi_image(
     data = await storage.get(roi.image_key)
     if data is None:
         raise HTTPException(status_code=404, detail="图片不存在")
-    return Response(content=data, media_type="image/svg+xml")
+    # 按落盘扩展名给 MIME：占位图是 svg，AOI 上报的真实缺陷图是 jpg/png…
+    ext = (roi.image_key or "").rsplit(".", 1)[-1].lower()
+    media_type = IMAGE_MEDIA_TYPES.get(ext, "application/octet-stream")
+    return Response(content=data, media_type=media_type)

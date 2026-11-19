@@ -35,8 +35,10 @@ PRE_REFLOW_DEFECTS: list[dict[str, Any]] = [
 POST_REFLOW_DEFECTS: list[dict[str, Any]] = [
     # 焊接 / 外观
     {"code": "DryJoint", "name": "虚焊"},
+    {"code": "NoSolder", "name": "缺锡"},
     {"code": "LiftLead", "name": "翘脚"},
     {"code": "Bridge", "name": "桥连"},
+    {"code": "Short", "name": "短路"},
     {"code": "Broken", "name": "破损"},
     {"code": "Scratch", "name": "刮痕"},
     {"code": "PeelOff", "name": "凹陷"},
@@ -82,6 +84,7 @@ FULL_DEFECT_NAMES: dict[str, str] = {
     "DryJoint": "虚焊",
     "LiftLead": "翘脚",
     "Bridge": "桥连",
+    "Short": "短路",
     "Broken": "破损",
     "Scratch": "刮痕",
     "PeelOff": "凹陷",
@@ -137,3 +140,30 @@ def defect_name(scenario: str, code: str) -> str:
 def normalize_code(code: str) -> str:
     """把历史 code 归一化为新 code（未知 code 原样返回）。"""
     return LEGACY_CODE_MAP.get(code, code)
+
+
+# 中文名 → code（外部数据导入用：xlsx / AOI 上报的缺陷名）
+DEFECT_CODE_BY_NAME: dict[str, str] = {
+    **{name: code for code, name in FULL_DEFECT_NAMES.items()},
+    # 常见别名
+    "桥接": "Bridge",
+    "连锡": "Bridge",
+    "多锡": "ExesSolder",
+    "偏位": "Shift",
+    "极性反": "Polarity",
+}
+
+
+def code_by_name(name: str) -> str:
+    """中文缺陷名 → code；字典里没有的原样返回（宁可保留原始名称，也不丢数据）。"""
+    n = (name or "").strip()
+    if not n:
+        return ""
+    if n in DEFECT_CODE_BY_NAME:
+        return DEFECT_CODE_BY_NAME[n]
+    # 兼容「错件、错件」这类多值串，取第一个能识别的
+    for part in n.replace("，", "、").split("、"):
+        part = part.strip()
+        if part in DEFECT_CODE_BY_NAME:
+            return DEFECT_CODE_BY_NAME[part]
+    return n

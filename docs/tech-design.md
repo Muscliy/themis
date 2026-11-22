@@ -96,6 +96,7 @@ training  = ["torch"]         # 训练可选重依赖（GPU 节点）
 | GET | `/health` | 健康检查 |
 | POST | `/records` | 上传 NG ROI + 元数据（批量） |
 | GET | `/records` | 检索（scenario/line/defect_type 过滤） |
+| POST | `/inference/ng` | **对外推理接口**：AOI 上报 NG（字段同数据列表，可带 base64 缺陷图） |
 | POST | `/inference/jobs` | 触发推理任务 |
 | GET | `/inference/jobs/{id}` | 查询推理任务状态 |
 | POST | `/reviews` | 创建复判任务 |

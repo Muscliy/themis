@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "app": {
+    "name": "Themis",
+    "env": "development",
+    "debug": false
+  },
+  "database": {
+    "driver": "postgresql",
+    "host": "127.0.0.1",
+    "port": 5432,
+    "name": "themis",
+    "user": "themis",
+    "password": "themis",
+    "pool_size": 10,
+    "pool_pre_ping": true,
+    "sqlite_path": "backend/themis.db",
+    "data_dir": "deploy/data/postgres"
+  },
+  "storage": {
+    "backend": "local",
+    "local_dir": "backend/data/roi",
+    "minio": {
+      "endpoint": "localhost:9000",
+      "access_key": "themis",
+      "secret_key": "themis123",
+      "bucket": "themis"
+    }
+  },
+  "api": {
+    "host": "0.0.0.0",
+    "port": 8000,
+    "prefix": "/api/v1",
+    "cors_origins": [
+      "http://localhost:5173",
+      "http://127.0.0.1:5173"
+    ]
+  },
+  "frontend": {
+    "port": 5173,
+    "api_proxy_target": "http://127.0.0.1:8000"
+  }
+}

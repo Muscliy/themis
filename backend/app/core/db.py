@@ -31,7 +31,14 @@ def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
         settings = get_settings()
-        _engine = create_async_engine(settings.database_url, echo=settings.debug)
+        kwargs: dict = {
+            "echo": settings.debug,
+            "pool_pre_ping": settings.db_pool_pre_ping,
+        }
+        # SQLite 走默认池即可，pool_size 只对网络数据库有意义
+        if not settings.database_url.startswith("sqlite"):
+            kwargs["pool_size"] = settings.db_pool_size
+        _engine = create_async_engine(settings.database_url, **kwargs)
     return _engine
 
 

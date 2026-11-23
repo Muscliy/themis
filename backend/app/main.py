@@ -3,6 +3,7 @@
 运行：uv run uvicorn app.main:app --reload
 """
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.db import get_session_factory, init_db
 from app.core.logging import setup_logging
+from app.core.project_config import mask_dsn
 from app.models import InspectionRecord
 from app.services import datasets as dataset_service
 from app.services import inference as inference_service
@@ -21,11 +23,13 @@ from app.services import review as review_service
 
 settings = get_settings()
 setup_logging(debug=settings.debug)
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """启动时建表、seed mock 数据，并异步预热复判，保证首屏即有完整数据。"""
+    logger.info("数据库：%s", mask_dsn(settings.database_url))
     await init_db()
     factory = get_session_factory()
     async with factory() as db:

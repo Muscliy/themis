@@ -12,7 +12,7 @@
 | 后端框架 | FastAPI | 异步、类型友好、自动 OpenAPI 文档 |
 | 后端校验 | Pydantic v2 | 数据校验、schema 定义 |
 | 依赖管理 | uv | `pyproject.toml` + `uv.lock`，可复现、快 |
-| ORM / 迁移 | SQLAlchemy 2.0 + Alembic | Phase 2 引入（开发 SQLite / 生产 PostgreSQL） |
+| ORM / 迁移 | SQLAlchemy 2.0 + Alembic | 开发/生产统一 PostgreSQL 16，SQLite 仅作回退；配置见 `config/themis.config.json` |
 | 任务队列 | ARQ + Redis | 推理/训练异步化（预留） |
 | 对象存储 | MinIO（S3 兼容） | 图片/模型/数据集（预留，开发本地回退） |
 | 模型仓库 | MLflow | 模型版本注册与实验追踪（预留） |

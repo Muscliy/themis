@@ -14,25 +14,35 @@
 | 前端 | React + TypeScript + Vite + React Router |
 | 后端 | FastAPI + Pydantic v2 + uv |
 | 任务队列 | ARQ + Redis（预留） |
-| 存储 | PostgreSQL + MinIO + MLflow（预留） |
+| 数据库 | PostgreSQL 16（本地 Docker，数据落 `deploy/data/postgres`） |
+| 存储 | MinIO + MLflow（预留） |
 
 ## 目录结构
 
 ```
 themis/
+├── config/          # 统一配置（数据库 / 存储 / 前后端端口）
 ├── docs/            # 架构设计、技术方案、设计图
 ├── backend/         # FastAPI 后端
 ├── frontend/        # React 前端
-├── deploy/          # 部署配置（预留）
+├── deploy/          # 部署配置（PostgreSQL compose、launchd）
+├── scripts/         # 运维脚本（数据库启停）
 └── TODO.md          # 项目进度清单
 ```
 
 ## 快速开始
 
-见 `backend/README.md` 与 `frontend/README.md`。
+```bash
+make db-up         # 启动 PostgreSQL（首次会创建 deploy/data/postgres）
+make db-migrate    # 把旧 SQLite 数据迁到 PostgreSQL（新库可跳过）
+make start         # 构建前端 + 启动前后端
+```
+
+配置只有一份：`config/themis.config.json`，详见 [数据库与统一配置](docs/database.md)。
 
 ## 文档索引
 
 - [架构设计](docs/architecture.md)
 - [技术方案](docs/tech-design.md)
+- [数据库与统一配置](docs/database.md)
 - [项目进度](TODO.md)

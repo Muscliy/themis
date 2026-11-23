@@ -28,6 +28,9 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+deploy/data/
+deploy/backups/
+deploy/.env
 models_cache/
 mlruns/
 

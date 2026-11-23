@@ -1,0 +1,66 @@
+# ============================================================
+# Themis · PostgreSQL（开发 / 单机部署用的数据库服务）
+#
+# 启动：make db-up        等价于
+#       python3 scripts/db.py up
+#       docker compose -f deploy/docker-compose.postgres.yml up -d
+#
+# 说明：
+#   - 数据落在宿主机目录（默认 deploy/data/postgres），删容器不丢数据；
+#   - 用户名 / 密码 / 库名来自 deploy/.env，该文件由 scripts/db.py 从
+#     config/themis.config.json 生成，保证前后端与数据库只有一份配置；
+#   - 只跑数据库，不跑前后端：本机开发用 make start / npm run dev 更快。
+# ============================================================
+name: themis-db
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-themis}
+      POSTGRES_USER: ${POSTGRES_USER:-themis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-themis}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # 数据本地持久化：宿主机目录，备份 = 直接拷这个目录
+      - ${THEMIS_PG_DATA:-./data/postgres}:/var/lib/postgresql/data
+      # 只在首次初始化（数据目录为空）时执行
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - timezone=Asia/Shanghai
+    shm_size: 256mb
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-themis} -d ${POSTGRES_DB:-themis}",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  # 可选的网页版数据库客户端：make db-tools
+  # 默认不启动（profile=tools），避免日常多开一个容器
+  adminer:
+    image: adminer:4
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy

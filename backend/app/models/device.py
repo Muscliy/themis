@@ -30,6 +30,10 @@ class Device(Base):
     host: Mapped[str] = mapped_column(String(128), default="")
     port: Mapped[int] = mapped_column(Integer, default=0)
     version: Mapped[str] = mapped_column(String(32), default="")
+    # 设备自述信息：由客户端配置文件上报（line=线体，description=描述）。
+    # 空串 = 没配（老客户端 / 手动登记），前端按「-」展示。
+    line: Mapped[str] = mapped_column(String(64), default="")
+    description: Mapped[str] = mapped_column(String(255), default="")
     registered_at: Mapped[datetime] = mapped_column(default=datetime.now)
     last_heartbeat_at: Mapped[datetime] = mapped_column(default=datetime.now)
     # 手动注册（无需心跳，默认在线）；老库补列后为 NULL，代码侧按 False 处理

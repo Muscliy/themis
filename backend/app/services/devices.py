@@ -56,6 +56,11 @@ def _new_token() -> str:
     return secrets.token_urlsafe(24)
 
 
+def _clip(value: object, limit: int) -> str:
+    """把上报值规整成「去空白 + 限长」的字符串（None → 空串）。"""
+    return str(value or "").strip()[:limit]
+
+
 def _token_of(d: Device) -> str:
     """设备当前验证码（老库补列后为 NULL，统一按空串处理）。"""
     return (d.token or "").strip()
@@ -105,6 +110,9 @@ def _to_dict(d: Device, include_token: bool = False) -> dict:
         "host": d.host,
         "port": d.port,
         "version": d.version,
+        # 设备自述信息（线体 / 描述）：老数据补列后为 NULL，统一按空串
+        "line": getattr(d, "line", "") or "",
+        "description": getattr(d, "description", "") or "",
         "online": online,
         "status": "online" if online else "offline",
         "manual": manual,
@@ -150,6 +158,8 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
             host=str(payload.get("host") or ""),
             port=int(payload.get("port") or 0),
             version=str(payload.get("version") or ""),
+            line=_clip(payload.get("line"), 64),
+            description=_clip(payload.get("description"), 255),
             registered_at=now,
             last_heartbeat_at=now,
             token=_new_token(),
@@ -172,6 +182,13 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
         device.host = str(payload.get("host") or device.host)
         device.port = int(payload.get("port") or device.port or 0)
         device.version = str(payload.get("version") or device.version)
+        # 设备自述信息：配置里带了就更新（改配置后重启即生效），没带则保留原值
+        line = _clip(payload.get("line"), 64)
+        description = _clip(payload.get("description"), 255)
+        if line:
+            device.line = line
+        if description:
+            device.description = description
         device.last_heartbeat_at = now
         # 真实客户端来注册了 → 接管此前的「手动注册」占位记录
         device.manual = False
@@ -209,6 +226,8 @@ async def register_manual(db: AsyncSession, kind: str, payload: dict) -> dict:
         host=str(payload.get("host") or "").strip()[:128],
         port=int(payload.get("port") or 0),
         version=str(payload.get("version") or "manual")[:32],
+        line=_clip(payload.get("line"), 64),
+        description=_clip(payload.get("description"), 255),
         manual=True,
         offline_forced=False,
         registered_at=now,
@@ -270,6 +289,8 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
             host=str(payload.get("host") or ""),
             port=int(payload.get("port") or 0),
             version=str(payload.get("version") or ""),
+            line=_clip(payload.get("line"), 64),
+            description=_clip(payload.get("description"), 255),
             registered_at=now,
             last_heartbeat_at=now,
         )
@@ -288,6 +309,13 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
             device.host = host
         if port and port != device.port:
             device.port = port
+        # 线体 / 描述同理：设备侧改了配置，心跳里带着就同步过来
+        line = _clip(payload.get("line"), 64)
+        description = _clip(payload.get("description"), 255)
+        if line and line != device.line:
+            device.line = line
+        if description and description != device.description:
+            device.description = description
 
     await db.commit()
     await db.refresh(device)

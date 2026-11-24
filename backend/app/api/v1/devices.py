@@ -31,6 +31,8 @@ class DeviceRegisterIn(BaseModel):
     host: str = Field("", description="主机地址")
     port: int = Field(0, description="服务端口")
     version: str = Field("", description="客户端版本")
+    line: str = Field("", max_length=64, description="线体（如 L1）")
+    description: str = Field("", max_length=255, description="设备描述（品牌 / 型号等）")
     token: str = Field("", max_length=64, description="设备验证码（首次注册留空）")
 
 
@@ -42,6 +44,8 @@ class HeartbeatIn(BaseModel):
     host: str = ""
     port: int = 0
     version: str = ""
+    line: str = Field("", max_length=64, description="线体（如 L1）")
+    description: str = Field("", max_length=255, description="设备描述")
     token: str = Field("", max_length=64, description="设备验证码（可选）")
 
 
@@ -67,6 +71,8 @@ class ManualDeviceIn(BaseModel):
     host: str = Field("", max_length=128, description="主机地址（局域网 IP）")
     port: int = Field(0, ge=0, le=65535, description="服务端口")
     version: str = Field("", max_length=32)
+    line: str = Field("", max_length=64, description="线体")
+    description: str = Field("", max_length=255, description="设备描述")
 
 
 class PresenceIn(BaseModel):

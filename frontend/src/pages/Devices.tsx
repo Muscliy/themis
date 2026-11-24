@@ -159,7 +159,6 @@ function LoadPanel({
         </span>
         {manualTotal > 0 && <span className="tag active-tag">手动 {manualTotal} 台</span>}
         <span className="muted load-summary__right">
-          分配版本 v{state.revision}
           {state.updated_at ? ` · ${state.updated_at.replace('T', ' ')}` : ''}
         </span>
       </div>
@@ -828,8 +827,6 @@ export default function Devices() {
     return () => window.clearInterval(timer)
   }, [refresh, modalOpen])
 
-  const offlineAfter = aoi?.offline_after ?? infer?.offline_after ?? 90
-
   /** 刷新后同步详情弹窗里的设备（避免显示旧状态） */
   useEffect(() => {
     if (!detail) return
@@ -843,10 +840,6 @@ export default function Devices() {
     <div className="page">
       <div className="page__head">
         <h1 className="page__title">设备管理</h1>
-        <p className="page__desc">
-          已接入的 AOI 客户端与 Infer 推理端；连续 {offlineAfter} 秒无心跳判定为离线。
-          手动注册的设备不依赖心跳、默认在线，点击任意一行查看详情。
-        </p>
       </div>
 
       <div className="panel">

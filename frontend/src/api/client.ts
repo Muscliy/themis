@@ -527,11 +527,10 @@ export const api = {
       body: JSON.stringify({ online }),
     }),
 
-  /** 取消注册（删除设备记录 + 级联清负载分配） */
+  /** 删除设备记录 + 级联清负载分配（管理侧删除，不校验设备验证码） */
   unregisterDevice: (kind: DeviceKind, deviceId: string) =>
-    request<{ device_id: string }>(`/devices/${kind}/unregister`, {
-      method: 'POST',
-      body: JSON.stringify({ device_id: deviceId }),
+    request<{ device_id: string }>(`/devices/${kind}/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE',
     }),
 
   // ---- 系统设置 ----

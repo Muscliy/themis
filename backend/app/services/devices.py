@@ -233,9 +233,9 @@ async def set_presence(db: AsyncSession, kind: str, payload: dict) -> dict:
 async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
     """心跳上报；设备不存在时按最小信息自动注册（保证首次遗漏注册也能上线）。
 
-    心跳不做验证码校验（老客户端不带 token 也要能续心跳），但设备还没有验证码时
-    会顺手签发并回传 —— 只在这一种情况下返回 token，避免知道 device_id 的人
-    通过心跳白拿别人的验证码。
+    心跳**不签发验证码**：验证码只由 register 签发。否则旧版客户端（不认 token）
+    会在心跳里被动拿到一个自己存不下来的验证码，把后续 start/rm 全锁死。
+    心跳也不校验验证码：老客户端不带 token 也要能续心跳。
     """
     if kind not in VALID_KINDS:
         raise ValueError("未知设备类型")
@@ -246,9 +246,7 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
 
     device = await _get(db, device_id)
     now = datetime.now()
-    issued = ""
     if device is None:
-        issued = _new_token()
         device = Device(
             device_id=device_id,
             kind=kind,
@@ -258,14 +256,9 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
             version=str(payload.get("version") or ""),
             registered_at=now,
             last_heartbeat_at=now,
-            token=issued,
         )
         db.add(device)
     else:
-        if not _token_of(device):
-            # 无主记录（从未签发过验证码）：补发一次，设备侧落盘后即可 stop/rm
-            device.token = _new_token()
-            issued = device.token
         device.last_heartbeat_at = now
         # 真实客户端在心跳 → 接管此前的「手动注册」占位记录
         # （人工置离线的状态保留，由使用者自己切回在线）
@@ -282,10 +275,7 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
 
     await db.commit()
     await db.refresh(device)
-    data = _to_dict(device)
-    if issued:
-        data["token"] = issued
-    return data
+    return _to_dict(device)
 
 
 async def stop_client(db: AsyncSession, kind: str, payload: dict) -> dict:

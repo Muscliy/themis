@@ -177,14 +177,17 @@ def test_unregister_requires_token():
     _run(scenario)
 
 
-def test_heartbeat_issues_token_only_once():
-    """心跳自动注册会补发验证码；已有验证码时不再回传（避免被白拿）。"""
+def test_heartbeat_never_issues_token():
+    """心跳不签发验证码：否则旧客户端拿到却存不下来，会把 start/rm 锁死。"""
 
     async def scenario(db) -> None:
         first = await device_service.heartbeat(db, "aoi", _payload())
-        assert first["token"]
+        assert "token" not in first
 
-        second = await device_service.heartbeat(db, "aoi", _payload())
-        assert "token" not in second
+        token = (await device_service.register(db, "aoi", _payload()))["token"]
+        again = await device_service.heartbeat(db, "aoi", _payload(token=token))
+        assert "token" not in again
+        # 心跳里带错验证码也不校验（老客户端不带 token 要能续心跳）
+        await device_service.heartbeat(db, "aoi", _payload(token="wrong"))
 
     _run(scenario)

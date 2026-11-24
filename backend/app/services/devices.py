@@ -336,9 +336,7 @@ async def unregister(db: AsyncSession, kind: str, payload: dict) -> dict:
     if device is None or device.kind != kind:
         raise LookupError(f"{kind} 设备不存在：{device_id}")
 
-    # 临时关闭注销鉴权：历史残留设备本地没有验证码，先让它们能正常注销。
-    # 清理完历史设备后取消注释恢复。
-    # _check_token(device, str(payload.get("token") or ""))
+    _check_token(device, str(payload.get("token") or ""))
 
     info = {"device_id": device.device_id, "kind": device.kind, "name": device.name}
 

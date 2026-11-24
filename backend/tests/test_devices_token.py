@@ -159,7 +159,6 @@ def test_stop_allows_legacy_device_without_token():
     _run(scenario)
 
 
-@pytest.mark.skip(reason="注销鉴权临时关闭（清理历史残留设备），恢复 _check_token 后启用")
 def test_unregister_requires_token():
     """注销同样校验验证码：带错时设备保留，带对才删除。"""
 

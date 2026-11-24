@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import datetime
 
@@ -21,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.device import Device
 from app.models.load_assignment import LoadAssignment
 
+logger = logging.getLogger(__name__)
+
 # 心跳周期 30s，连续 3 次未上报判定离线
 HEARTBEAT_INTERVAL = 30
 OFFLINE_AFTER = HEARTBEAT_INTERVAL * 3
@@ -28,6 +31,19 @@ OFFLINE_AFTER = HEARTBEAT_INTERVAL * 3
 VALID_KINDS = ("aoi", "infer")
 
 KIND_LABELS = {"aoi": "AOI 客户端", "infer": "Infer 推理端"}
+
+
+class TokenError(ValueError):
+    """验证码缺失 / 不匹配。
+
+    对外只给一句「请确认是否本机」：设备 ID、该去哪台机器补领这类信息属于
+    排查细节，不该出现在给使用者看的提示里；需要排障时看服务端日志。
+    `code` 供客户端区分「没带」和「带错」，不必匹配中文字案。
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__("请确认是否本机")
+        self.code = code
 
 
 def _is_online(last: datetime | None) -> bool:
@@ -56,11 +72,11 @@ def _check_token(d: Device, token: str) -> None:
         return
     token = (token or "").strip()
     if not token:
-        raise ValueError(
-            f"缺少验证码：{d.device_id}（请在部署该设备的那台机器上重新执行 start 获取）"
-        )
+        logger.warning("拒绝操作 %s：请求未带验证码", d.device_id)
+        raise TokenError("token_missing")
     if not secrets.compare_digest(stored, token):
-        raise ValueError(f"验证码不匹配：{d.device_id} 不是本机注册的设备，拒绝操作")
+        logger.warning("拒绝操作 %s：验证码不匹配（可能来自其它机器）", d.device_id)
+        raise TokenError("token_mismatch")
 
 
 def _to_dict(d: Device, include_token: bool = False) -> dict:
@@ -337,13 +353,37 @@ async def unregister(db: AsyncSession, kind: str, payload: dict) -> dict:
         raise LookupError(f"{kind} 设备不存在：{device_id}")
 
     _check_token(device, str(payload.get("token") or ""))
+    return await _purge(db, device)
 
+
+async def _purge(db: AsyncSession, device: Device) -> dict:
+    """删除设备记录，并级联清理它的负载分配（避免同名设备重建继承旧绑定）。"""
     info = {"device_id": device.device_id, "kind": device.kind, "name": device.name}
-
-    # 级联：删除该设备的负载分配，避免残留手动绑定（同名设备重建会继承旧绑定）
     await db.execute(
-        delete(LoadAssignment).where(LoadAssignment.aoi_device_id == device_id)
+        delete(LoadAssignment).where(LoadAssignment.aoi_device_id == device.device_id)
     )
     await db.delete(device)
     await db.commit()
     return info
+
+
+async def delete_device(db: AsyncSession, kind: str, device_id: str) -> dict:
+    """管理侧删除设备：不校验设备验证码（Web 设备管理页用）。
+
+    与 `unregister` 的分工：
+    - `unregister`：设备自删，必须带自己的验证码，防止别的机器冒名删设备；
+    - `delete_device`：人在控制台点删除，手上不可能有设备的验证码。
+      设备锁死（验证码丢失）时这也是唯一的清理入口。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError("未知设备类型")
+
+    device_id = (device_id or "").strip()
+    if not device_id:
+        raise ValueError("device_id 不能为空")
+
+    device = await _get(db, device_id)
+    if device is None or device.kind != kind:
+        raise LookupError(f"{kind} 设备不存在：{device_id}")
+
+    return await _purge(db, device)

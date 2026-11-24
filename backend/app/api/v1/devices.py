@@ -101,6 +101,9 @@ async def aoi_unregister(payload: UnregisterIn, db: AsyncSession = Depends(get_d
     """注销设备：删除设备记录并级联清理负载分配（含手动绑定）。"""
     try:
         data = await device_service.unregister(db, "aoi", payload.model_dump())
+    except device_service.TokenError as exc:
+        # 409：验证码缺失/不匹配，与「设备不存在（410）」和「参数不合法（400）」区分
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         # 用 410 而不是 404：404 会和「接口不存在」混淆，导致旧客户端误判为已删除
         raise HTTPException(status_code=410, detail=str(exc)) from exc
@@ -134,6 +137,8 @@ async def infer_heartbeat(payload: HeartbeatIn, db: AsyncSession = Depends(get_d
 async def infer_unregister(payload: UnregisterIn, db: AsyncSession = Depends(get_db)) -> ApiResponse:
     try:
         data = await device_service.unregister(db, "infer", payload.model_dump())
+    except device_service.TokenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=410, detail=str(exc)) from exc
     except ValueError as exc:
@@ -169,6 +174,8 @@ async def client_stop(
     """
     try:
         data = await device_service.stop_client(db, kind, payload.model_dump())
+    except device_service.TokenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=410, detail=str(exc)) from exc
     except ValueError as exc:
@@ -193,6 +200,26 @@ async def update_presence(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(data=data, message="已更新在线状态")
+
+
+@router.delete(
+    "/{kind}/{device_id}", response_model=ApiResponse, summary="删除设备（管理侧）"
+)
+async def admin_delete(
+    kind: DeviceKind, device_id: str, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """控制台删除设备：不校验设备验证码。
+
+    设备自己注销走 `POST /{kind}/unregister`（必须带验证码）；
+    这条是人工在设备管理页清理记录用的，设备验证码丢失时也只能靠它。
+    """
+    try:
+        data = await device_service.delete_device(db, kind, device_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="设备已删除")
 
 
 # ---------- 列表 ----------

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.db import Base
 from app.models.device import Device
+from app.models.load_assignment import LoadAssignment
 from app.services import devices as device_service
 
 
@@ -125,9 +126,9 @@ def test_stop_requires_token():
     async def scenario(db) -> None:
         await device_service.register(db, "aoi", _payload())
 
-        with pytest.raises(ValueError, match="缺少验证码"):
+        with pytest.raises(device_service.TokenError, match="^请确认是否本机$"):
             await device_service.stop_client(db, "aoi", {"device_id": "mis-aoi-31"})
-        with pytest.raises(ValueError, match="验证码不匹配"):
+        with pytest.raises(device_service.TokenError, match="^请确认是否本机$"):
             await device_service.stop_client(
                 db, "aoi", {"device_id": "mis-aoi-31", "token": "wrong"}
             )
@@ -160,19 +161,65 @@ def test_stop_allows_legacy_device_without_token():
 
 
 def test_unregister_requires_token():
-    """注销同样校验验证码：带错时设备保留，带对才删除。"""
+    """注销同样校验验证码：带错时设备保留，带对才删除。
+
+    错误文案统一为「请确认是否本机」，不暴露设备 ID 与「去哪台机器补领」这类细节。
+    """
 
     async def scenario(db) -> None:
         token = (await device_service.register(db, "aoi", _payload()))["token"]
 
-        with pytest.raises(ValueError, match="验证码不匹配"):
+        with pytest.raises(device_service.TokenError, match="^请确认是否本机$") as wrong:
             await device_service.unregister(
                 db, "aoi", {"device_id": "mis-aoi-31", "token": "wrong"}
             )
+        assert wrong.value.code == "token_mismatch"
+
+        with pytest.raises(device_service.TokenError, match="^请确认是否本机$") as missing:
+            await device_service.unregister(db, "aoi", {"device_id": "mis-aoi-31"})
+        assert missing.value.code == "token_missing"
+        assert "mis-aoi-31" not in str(missing.value)
+
         assert await db.scalar(select(Device).where(Device.device_id == "mis-aoi-31")) is not None
 
         await device_service.unregister(db, "aoi", {"device_id": "mis-aoi-31", "token": token})
         assert await db.scalar(select(Device).where(Device.device_id == "mis-aoi-31")) is None
+
+    _run(scenario)
+
+
+def test_admin_delete_ignores_token_and_cascades():
+    """管理侧删除（控制台点删除）不需要验证码，同样级联清理负载分配。"""
+
+    async def scenario(db) -> None:
+        await device_service.register(db, "aoi", _payload())
+        db.add(
+            LoadAssignment(
+                aoi_device_id="mis-aoi-31", infer_device_id="mis-infer-01", source="manual"
+            )
+        )
+        await db.commit()
+
+        info = await device_service.delete_device(db, "aoi", "mis-aoi-31")
+        assert info["device_id"] == "mis-aoi-31"
+        assert await db.scalar(select(Device).where(Device.device_id == "mis-aoi-31")) is None
+        assert (await db.scalars(select(LoadAssignment))).all() == []
+
+        # 已删除的设备再删 → LookupError（接口层转 410）
+        with pytest.raises(LookupError):
+            await device_service.delete_device(db, "aoi", "mis-aoi-31")
+
+    _run(scenario)
+
+
+def test_admin_delete_rejects_wrong_kind():
+    """管理侧删除同样校验 kind，避免 AOI 页面误删推理机。"""
+
+    async def scenario(db) -> None:
+        await device_service.register(db, "infer", _payload(device_id="mis-infer-31"))
+
+        with pytest.raises(LookupError):
+            await device_service.delete_device(db, "aoi", "mis-infer-31")
 
     _run(scenario)
 

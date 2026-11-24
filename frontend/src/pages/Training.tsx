@@ -14,6 +14,7 @@ import {
   type TrainingStats,
 } from '../api/client'
 import Chart from '../components/Chart'
+import { useChartTheme, type ChartTheme } from '../theme'
 
 const pct = (v?: number) => (v === undefined || v === null ? '-' : `${(v * 100).toFixed(1)}%`)
 
@@ -96,23 +97,44 @@ function multiLineOption(
   title: string,
   histories: TrainingHistory[],
   key: keyof EpochPoint,
+  ct: ChartTheme,
   step = false,
 ): EChartsOption {
   const maxLen = Math.max(0, ...histories.map((h) => h.history.epochs?.length ?? 0))
   const xData = Array.from({ length: maxLen }, (_, i) => i + 1)
   return {
-    title: { text: title, left: 'center', textStyle: { fontSize: 13, fontWeight: 500 } },
-    tooltip: { trigger: 'axis' },
-    legend: { bottom: 0, textStyle: { fontSize: 10 }, itemWidth: 12, itemHeight: 8 },
+    title: {
+      text: title,
+      left: 'center',
+      textStyle: { fontSize: 13, fontWeight: 500, color: ct.title },
+    },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: ct.tooltipBg,
+      borderColor: ct.tooltipBorder,
+      textStyle: { color: ct.tooltipText, fontSize: 12 },
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 10, color: ct.label },
+      itemWidth: 12,
+      itemHeight: 8,
+    },
     grid: { left: 48, right: 16, top: 34, bottom: 46 },
     xAxis: {
       type: 'category',
       data: xData,
       name: 'epoch',
-      nameTextStyle: { fontSize: 10 },
-      axisLabel: { fontSize: 10 },
+      nameTextStyle: { fontSize: 10, color: ct.label },
+      axisLabel: { fontSize: 10, color: ct.label },
+      axisLine: { lineStyle: { color: ct.axis } },
     },
-    yAxis: { type: 'value', scale: true, axisLabel: { fontSize: 10 } },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      axisLabel: { fontSize: 10, color: ct.label },
+      splitLine: { lineStyle: { color: ct.split } },
+    },
     series: histories.map((h) => ({
       id: String(h.id),
       name: `${h.version}·${scenarioLabel(h.scenario)}`,
@@ -127,7 +149,7 @@ function multiLineOption(
   }
 }
 
-function confusionOption(history: TrainingHistory): EChartsOption {
+function confusionOption(history: TrainingHistory, ct: ChartTheme): EChartsOption {
   const classes = history.history.classes ?? []
   const matrix = history.history.confusion_matrix ?? []
   const data: [number, number, number][] = []
@@ -142,23 +164,30 @@ function confusionOption(history: TrainingHistory): EChartsOption {
     title: {
       text: `val/confusion_matrix · ${history.version}·${scenarioLabel(history.scenario)}`,
       left: 'center',
-      textStyle: { fontSize: 12, fontWeight: 500 },
+      textStyle: { fontSize: 12, fontWeight: 500, color: ct.title },
     },
-    tooltip: { position: 'top' },
+    tooltip: {
+      position: 'top',
+      backgroundColor: ct.tooltipBg,
+      borderColor: ct.tooltipBorder,
+      textStyle: { color: ct.tooltipText, fontSize: 12 },
+    },
     grid: { left: 70, right: 16, top: 34, bottom: 54 },
     xAxis: {
       type: 'category',
       data: classes,
       name: '预测',
-      nameTextStyle: { fontSize: 10 },
-      axisLabel: { fontSize: 10, rotate: 30 },
+      nameTextStyle: { fontSize: 10, color: ct.label },
+      axisLabel: { fontSize: 10, rotate: 30, color: ct.label },
+      axisLine: { lineStyle: { color: ct.axis } },
     },
     yAxis: {
       type: 'category',
       data: classes,
       name: '真实',
-      nameTextStyle: { fontSize: 10 },
-      axisLabel: { fontSize: 10 },
+      nameTextStyle: { fontSize: 10, color: ct.label },
+      axisLabel: { fontSize: 10, color: ct.label },
+      axisLine: { lineStyle: { color: ct.axis } },
     },
     visualMap: {
       min: 0,
@@ -169,8 +198,8 @@ function confusionOption(history: TrainingHistory): EChartsOption {
       bottom: 0,
       itemWidth: 10,
       itemHeight: 80,
-      textStyle: { fontSize: 10 },
-      inRange: { color: ['#e8f0fe', '#8ab4f8'] },
+      textStyle: { fontSize: 10, color: ct.label },
+      inRange: { color: [ct.brandSoft, ct.brand] },
     },
     series: [
       {
@@ -180,7 +209,7 @@ function confusionOption(history: TrainingHistory): EChartsOption {
           show: true,
           fontSize: 10,
           formatter: (p: any) => String((p.value as number[])[2]),
-          color: '#1a237e',
+          color: ct.isDark ? '#0b1020' : '#1a237e',
         },
       },
     ],
@@ -188,6 +217,7 @@ function confusionOption(history: TrainingHistory): EChartsOption {
 }
 
 export default function Training() {
+  const ct = useChartTheme()
   const [datasets, setDatasets] = useState<DatasetItem[]>([])
   const [selectedDatasetId, setSelectedDatasetId] = useState(0)
   const [params, setParams] = useState<TrainingParams>({
@@ -485,13 +515,13 @@ export default function Training() {
   const chartOptions = useMemo(() => {
     if (!displayHistories.length) return null
     return {
-      accTrain: multiLineOption('acc/train', displayHistories, 'acc_train'),
-      accVal: multiLineOption('acc/val', displayHistories, 'acc_val'),
-      lossTrain: multiLineOption('loss/train', displayHistories, 'loss_train'),
-      lossVal: multiLineOption('loss/val', displayHistories, 'loss_val'),
-      lr: multiLineOption('lr', displayHistories, 'lr', true),
+      accTrain: multiLineOption('acc/train', displayHistories, 'acc_train', ct),
+      accVal: multiLineOption('acc/val', displayHistories, 'acc_val', ct),
+      lossTrain: multiLineOption('loss/train', displayHistories, 'loss_train', ct),
+      lossVal: multiLineOption('loss/val', displayHistories, 'loss_val', ct),
+      lr: multiLineOption('lr', displayHistories, 'lr', ct, true),
     }
-  }, [displayHistories])
+  }, [displayHistories, ct])
 
   return (
     <div className="page">
@@ -707,7 +737,7 @@ export default function Training() {
                 {!training &&
                   histories.map((h) => (
                     <div className="panel chart-panel" key={`cm-${h.id}`}>
-                      <Chart option={confusionOption(h)} height={220} />
+                      <Chart option={confusionOption(h, ct)} height={220} />
                     </div>
                   ))}
               </>

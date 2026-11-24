@@ -104,7 +104,7 @@ export default function Dashboard() {
               style={{ textDecoration: 'none' }}
             >
               <div className="feature-card__head">
-                <span className="nav-item__icon" style={{ color: 'var(--brand)' }}>
+                <span className="nav-item__icon" style={{ color: 'var(--brand-text)' }}>
                   <Icon name={item.icon} />
                 </span>
                 <span className="feature-card__title">{item.label}</span>

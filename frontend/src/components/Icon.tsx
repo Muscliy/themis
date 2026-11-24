@@ -17,6 +17,10 @@ export type IconName =
   | 'plus'
   | 'trash'
   | 'chevron'
+  | 'collapse'
+  | 'sun'
+  | 'moon'
+  | 'auto'
 
 const icons: Record<IconName, ReactElement> = {
   dashboard: (
@@ -102,6 +106,25 @@ const icons: Record<IconName, ReactElement> = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
   chevron: <path d="M6 9l6 6 6-6" />,
+  collapse: (
+    <>
+      <path d="M11.5 17.5 6 12l5.5-5.5" />
+      <path d="M18.5 17.5 13 12l5.5-5.5" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4.2" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" />
+    </>
+  ),
+  moon: <path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.5 8.5 0 1 0 10.8 10.8z" />,
+  auto: (
+    <>
+      <rect x="2.5" y="4" width="19" height="13" rx="2.5" />
+      <path d="M8.5 21h7M12 17v4" />
+    </>
+  ),
   trash: (
     <>
       <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />

@@ -2,11 +2,19 @@ import { useCallback, useEffect, useState } from 'react'
 import Icon, { type IconName } from '../components/Icon'
 import Picker from '../components/Picker'
 import { api, type SystemConfigSnapshot } from '../api/client'
+import { ACCENTS, THEME_MODES, setAccent, setThemeMode, useTheme } from '../theme'
 
 /** 运行模式 → 图标 */
 const MODE_ICON: Record<string, IconName> = {
   dynamic_load: 'balance',
   direct: 'direct',
+}
+
+/** 主题模式 → 图标 */
+const THEME_ICON: Record<string, IconName> = {
+  light: 'sun',
+  dark: 'moon',
+  system: 'auto',
 }
 
 /** 兜底模式定义（接口未返回时使用） */
@@ -31,6 +39,7 @@ function fmtTime(iso: string | null | undefined): string {
 }
 
 export default function Settings() {
+  const theme = useTheme()
   const [snap, setSnap] = useState<SystemConfigSnapshot | null>(null)
   const [runMode, setRunMode] = useState('dynamic_load')
   const [loadPolicy, setLoadPolicy] = useState('1:4')
@@ -120,6 +129,87 @@ export default function Settings() {
         <span className="tag neutral">
           当前生效：{currentModeLabel} · {currentPolicyLabel}
         </span>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <h3 className="panel__title" style={{ margin: 0 }}>
+            外观
+          </h3>
+          <span className="muted" style={{ fontSize: 12 }}>
+            主题与主题色
+          </span>
+        </div>
+
+        <div className="settings-field">
+          <div className="settings-field__label">
+            主题模式
+            <span className="muted">切换后立即生效，偏好保存在本机</span>
+          </div>
+          <div className="mode-grid mode-grid--3" role="radiogroup" aria-label="主题模式">
+            {THEME_MODES.map((m) => {
+              const active = theme.mode === m.value
+              return (
+                <button
+                  type="button"
+                  key={m.value}
+                  role="radio"
+                  aria-checked={active}
+                  className={active ? 'mode-card active' : 'mode-card'}
+                  onClick={() => setThemeMode(m.value)}
+                >
+                  <div className="mode-card__head">
+                    <span className="mode-card__icon">
+                      <Icon name={THEME_ICON[m.value] ?? 'auto'} size={16} />
+                    </span>
+                    {m.label}
+                    {active && (
+                      <span className="mode-card__check">
+                        <Icon name="check" size={14} />
+                      </span>
+                    )}
+                  </div>
+                  <div className="mode-card__desc">{m.desc}</div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="settings-field settings-field--mt">
+          <div className="settings-field__label">
+            主题色
+            <span className="muted">按钮、选中态与图表使用的强调色</span>
+          </div>
+          <div className="accent-grid" role="radiogroup" aria-label="主题色">
+            {ACCENTS.map((a) => {
+              const active = theme.accent === a.id
+              const tone = theme.resolved === 'dark' ? a.dark : a.light
+              return (
+                <button
+                  type="button"
+                  key={a.id}
+                  role="radio"
+                  aria-checked={active}
+                  className={active ? 'accent-card active' : 'accent-card'}
+                  onClick={() => setAccent(a.id)}
+                  title={`主题色：${a.label}`}
+                >
+                  <span className="accent-card__dot" style={{ background: tone.base }} />
+                  {a.label}
+                  {active && (
+                    <span className="accent-card__check">
+                      <Icon name="check" size={14} />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          <div className="appearance-note">
+            主题与主题色只保存在本机浏览器，不写入后端配置文件，也不影响其他用户。
+          </div>
+        </div>
       </div>
 
       <div className="panel">

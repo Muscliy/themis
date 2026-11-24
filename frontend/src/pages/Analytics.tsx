@@ -9,8 +9,10 @@ import {
 } from '../api/client'
 import Chart from '../components/Chart'
 import Picker from '../components/Picker'
+import { useChartTheme } from '../theme'
 
 export default function Analytics() {
+  const ct = useChartTheme()
   const [scenario, setScenario] = useState('')
   const [overkill, setOverkill] = useState<Overkill | null>(null)
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null)
@@ -29,44 +31,80 @@ export default function Analytics() {
 
   const paretoOption: EChartsOption = useMemo(
     () => ({
-      title: { text: '缺陷分布 Pareto', left: 'center', textStyle: { fontSize: 14, fontWeight: 500 } },
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      title: {
+        text: '缺陷分布 Pareto',
+        left: 'center',
+        textStyle: { fontSize: 14, fontWeight: 500, color: ct.title },
+      },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+      },
       grid: { left: 70, right: 30, top: 40, bottom: 24 },
-      xAxis: { type: 'value' },
+      xAxis: {
+        type: 'value',
+        axisLabel: { color: ct.label },
+        axisLine: { lineStyle: { color: ct.axis } },
+        splitLine: { lineStyle: { color: ct.split } },
+      },
       yAxis: {
         type: 'category',
         data: [...defects].reverse().map((d) => d.name),
+        axisLabel: { color: ct.label },
+        axisLine: { lineStyle: { color: ct.axis } },
       },
       series: [
         {
           type: 'bar',
           data: [...defects].reverse().map((d) => d.count),
-          itemStyle: { color: '#185FA5', borderRadius: [0, 4, 4, 0] },
+          itemStyle: { color: ct.brand, borderRadius: [0, 4, 4, 0] },
           barMaxWidth: 20,
         },
       ],
     }),
-    [defects],
+    [defects, ct],
   )
 
   const trendOption: EChartsOption = useMemo(
     () => ({
-      title: { text: '缺陷趋势（近 7 天）', left: 'center', textStyle: { fontSize: 14, fontWeight: 500 } },
-      tooltip: { trigger: 'axis' },
+      title: {
+        text: '缺陷趋势（近 7 天）',
+        left: 'center',
+        textStyle: { fontSize: 14, fontWeight: 500, color: ct.title },
+      },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 12 },
+      },
       grid: { left: 40, right: 20, top: 40, bottom: 24 },
-      xAxis: { type: 'category', data: trend.map((t) => t.date.slice(5)) },
-      yAxis: { type: 'value' },
+      xAxis: {
+        type: 'category',
+        data: trend.map((t) => t.date.slice(5)),
+        axisLabel: { color: ct.label },
+        axisLine: { lineStyle: { color: ct.axis } },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: ct.label },
+        axisLine: { lineStyle: { color: ct.axis } },
+        splitLine: { lineStyle: { color: ct.split } },
+      },
       series: [
         {
           type: 'line',
           data: trend.map((t) => t.count),
           smooth: true,
-          itemStyle: { color: '#185FA5' },
-          areaStyle: { color: '#E6F1FB' },
+          itemStyle: { color: ct.brand },
+          areaStyle: { color: ct.brandSoft },
         },
       ],
     }),
-    [trend],
+    [trend, ct],
   )
 
   const pct = (v?: number) => (v === undefined ? '-' : `${(v * 100).toFixed(1)}%`)

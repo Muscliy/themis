@@ -4,6 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Themis · AI 智能复判系统</title>
+    <script>
+      // 在样式加载前先定下亮/暗，避免暗色用户首屏闪一帧白。
+      // 只处理明暗（颜色量级差异最大）；主题色由 theme.ts 统一注入。
+      (function () {
+        try {
+          var mode = localStorage.getItem('themis.theme-mode') || 'system'
+          var dark =
+            mode === 'dark' ||
+            (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+        } catch (e) {
+          /* 隐私模式下 localStorage 不可用，走默认亮色 */
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

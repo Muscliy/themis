@@ -13,12 +13,28 @@ export default function Chart({ option, height = 320 }: Props) {
 
   useEffect(() => {
     if (!containerRef.current) return
-    const chart = echarts.init(containerRef.current)
+    const el = containerRef.current
+    const chart = echarts.init(el)
     chartRef.current = chart
-    const onResize = () => chart.resize()
-    window.addEventListener('resize', onResize)
+
+    // 窗口缩放 + 容器自身尺寸变化（侧栏折叠/展开、布局切换）都要重排。
+    // 折叠动画期间 ResizeObserver 会连发多次，用 rAF 合并成一帧一次。
+    let frame = 0
+    const resize = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        chart.resize()
+      })
+    }
+    window.addEventListener('resize', resize)
+    const ro = new ResizeObserver(resize)
+    ro.observe(el)
+
     return () => {
-      window.removeEventListener('resize', onResize)
+      window.removeEventListener('resize', resize)
+      if (frame) window.cancelAnimationFrame(frame)
+      ro.disconnect()
       chart.dispose()
     }
   }, [])

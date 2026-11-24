@@ -693,6 +693,14 @@ function DeviceDetailModal({
               <span className="device-detail__value">{d.name || '-'}</span>
             </div>
             <div className="device-detail__row">
+              <span className="device-detail__label">线体</span>
+              <span className="device-detail__value">{d.line || '-'}</span>
+            </div>
+            <div className="device-detail__row">
+              <span className="device-detail__label">描述</span>
+              <span className="device-detail__value">{d.description || '-'}</span>
+            </div>
+            <div className="device-detail__row">
               <span className="device-detail__label">地址</span>
               <span className="device-detail__value mono">
                 {d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : '-'}

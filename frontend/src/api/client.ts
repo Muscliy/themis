@@ -62,6 +62,10 @@ export interface DeviceItem {
   host: string
   port: number
   version: string
+  /** 线体（客户端配置文件上报，如 L1）；空串表示没配 */
+  line: string
+  /** 设备描述（品牌 / 型号等，客户端配置文件上报） */
+  description: string
   online: boolean
   status: string
   /** 手动注册：不依赖心跳，默认常在线 */

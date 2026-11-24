@@ -20,13 +20,18 @@ DeviceKind = Literal["aoi", "infer"]
 
 
 class DeviceRegisterIn(BaseModel):
-    """注册请求体（AOI / Infer 通用）。"""
+    """注册请求体（AOI / Infer 通用）。
+
+    `token` 是注册时服务端签发的验证码：新设备留空，重新注册（start/restart）要带上，
+    否则服务端会判定为「同名设备被另一台机器抢占」并拒绝。
+    """
 
     device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
     name: str = Field("", description="设备名称")
     host: str = Field("", description="主机地址")
     port: int = Field(0, description="服务端口")
     version: str = Field("", description="客户端版本")
+    token: str = Field("", max_length=64, description="设备验证码（首次注册留空）")
 
 
 class HeartbeatIn(BaseModel):
@@ -37,12 +42,21 @@ class HeartbeatIn(BaseModel):
     host: str = ""
     port: int = 0
     version: str = ""
+    token: str = Field("", max_length=64, description="设备验证码（可选）")
 
 
 class UnregisterIn(BaseModel):
     """注销请求体。"""
 
     device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
+    token: str = Field("", max_length=64, description="设备验证码")
+
+
+class StopIn(BaseModel):
+    """主动下线请求体（设备自己 stop 时调用）。"""
+
+    device_id: str = Field(..., min_length=1, max_length=64, description="设备唯一标识")
+    token: str = Field("", max_length=64, description="设备验证码")
 
 
 class ManualDeviceIn(BaseModel):
@@ -143,6 +157,23 @@ async def manual_register(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ok(data=data, message="设备已手动注册")
+
+
+@router.post("/{kind}/stop", response_model=ApiResponse, summary="设备主动下线")
+async def client_stop(
+    kind: DeviceKind, payload: StopIn, db: AsyncSession = Depends(get_db)
+) -> ApiResponse:
+    """设备自己 stop 时调用：立即置离线，不必等 90s 心跳超时。
+
+    必须带注册时拿到的验证码，否则别的机器拿同名 device_id 也能把设备停掉。
+    """
+    try:
+        data = await device_service.stop_client(db, kind, payload.model_dump())
+    except LookupError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ok(data=data, message="设备已下线")
 
 
 @router.patch("/{kind}/{device_id}/presence", response_model=ApiResponse, summary="切换设备在线/离线")

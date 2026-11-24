@@ -1,12 +1,18 @@
-"""设备注册 / 心跳 / 在线状态。
+"""设备注册 / 心跳 / 在线状态 / 主动下线。
 
 在线策略：
 - 连续 3 个心跳周期（3 × 30s = 90s）未收到心跳 → 离线。
 - 收到心跳或重新注册 → 立即恢复在线。
+- 设备主动下线（`stop` 接口）→ 立即置离线，不必等心跳超时。
+
+身份校验：
+- 注册时服务端签发 `token`（验证码），设备侧落盘；
+- 主动下线、注销都必须带上它，防止别的机器用同名 device_id 停掉别人的设备。
 """
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime
 
 from sqlalchemy import delete, select
@@ -30,13 +36,42 @@ def _is_online(last: datetime | None) -> bool:
     return (datetime.now() - last).total_seconds() <= OFFLINE_AFTER
 
 
-def _to_dict(d: Device) -> dict:
+def _new_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def _token_of(d: Device) -> str:
+    """设备当前验证码（老库补列后为 NULL，统一按空串处理）。"""
+    return (d.token or "").strip()
+
+
+def _check_token(d: Device, token: str) -> None:
+    """校验设备验证码。
+
+    - 设备没有验证码（老数据 / 手动登记）→ 放行，保证升级期间旧设备还能停；
+    - 设备有验证码 → 必须一致，否则拒绝。
+    """
+    stored = _token_of(d)
+    if not stored:
+        return
+    token = (token or "").strip()
+    if not token:
+        raise ValueError(
+            f"缺少验证码：{d.device_id}（请在部署该设备的那台机器上重新执行 start 获取）"
+        )
+    if not secrets.compare_digest(stored, token):
+        raise ValueError(f"验证码不匹配：{d.device_id} 不是本机注册的设备，拒绝操作")
+
+
+def _to_dict(d: Device, include_token: bool = False) -> dict:
     """设备对外视图。
 
     在线判定：
     - 手动注册（manual）→ 不依赖心跳，默认常在线；
     - 自动注册 → 看最近心跳；
     - 任意设备被人工置离线（offline_forced）→ 一律离线，且不参与负载分配。
+
+    `token` 只在注册/心跳这类「设备自己的通道」里返回，列表接口不下发。
     """
     manual = bool(d.manual)
     forced = bool(d.offline_forced)
@@ -45,7 +80,7 @@ def _to_dict(d: Device) -> dict:
     else:
         online = _is_online(d.last_heartbeat_at) and not forced
 
-    return {
+    data = {
         "id": d.id,
         "device_id": d.device_id,
         "kind": d.kind,
@@ -62,6 +97,9 @@ def _to_dict(d: Device) -> dict:
         "registered_at": d.registered_at.isoformat(timespec="seconds"),
         "last_heartbeat_at": d.last_heartbeat_at.isoformat(timespec="seconds"),
     }
+    if include_token:
+        data["token"] = _token_of(d)
+    return data
 
 
 async def _get(db: AsyncSession, device_id: str) -> Device | None:
@@ -69,7 +107,15 @@ async def _get(db: AsyncSession, device_id: str) -> Device | None:
 
 
 async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
-    """注册设备；已存在则更新信息并刷新心跳（视为上线）。"""
+    """注册设备：新设备签发验证码，老设备需带同一验证码才能「重新注册」。
+
+    同名冲突策略（对应 CLI 的 start 前置校验）：
+    - 设备不存在 → 新建并签发 token；
+    - 设备存在且 token 一致 → 升级为「重新注册」（更新地址、恢复在线）；
+    - 设备存在但本地还没有 token（手动登记占位 / 心跳自动注册 / 升级前的老数据）
+      → 视为无主，接管并签发新 token；
+    - 设备存在且 token 不一致 → 报错，不再默认覆盖。
+    """
     if kind not in VALID_KINDS:
         raise ValueError("未知设备类型")
 
@@ -77,6 +123,7 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
     if not device_id:
         raise ValueError("device_id 不能为空")
 
+    token = str(payload.get("token") or "").strip()
     device = await _get(db, device_id)
     now = datetime.now()
     if device is None:
@@ -89,9 +136,20 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
             version=str(payload.get("version") or ""),
             registered_at=now,
             last_heartbeat_at=now,
+            token=_new_token(),
         )
         db.add(device)
     else:
+        stored = _token_of(device)
+        if stored:
+            if token != stored:
+                raise ValueError(
+                    f"已存在同名设备：{device_id}"
+                    f"（如确认要换机器接入，请先在原机器执行 stop + rm，或换一个设备名）"
+                )
+        else:
+            # 无主记录（手动占位 / 心跳自动注册 / 升级前老数据）：接管并签发验证码
+            device.token = _new_token()
         # 重新注册：更新信息与类型，并立即上线
         device.kind = kind
         device.name = str(payload.get("name") or device.name or device_id)
@@ -101,10 +159,12 @@ async def register(db: AsyncSession, kind: str, payload: dict) -> dict:
         device.last_heartbeat_at = now
         # 真实客户端来注册了 → 接管此前的「手动注册」占位记录
         device.manual = False
+        # 设备明确声明「我上线了」：清掉上一次主动下线 / 人工置离线的标记
+        device.offline_forced = False
 
     await db.commit()
     await db.refresh(device)
-    return _to_dict(device)
+    return _to_dict(device, include_token=True)
 
 
 async def register_manual(db: AsyncSession, kind: str, payload: dict) -> dict:
@@ -171,7 +231,12 @@ async def set_presence(db: AsyncSession, kind: str, payload: dict) -> dict:
 
 
 async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
-    """心跳上报；设备不存在时按最小信息自动注册（保证首次遗漏注册也能上线）。"""
+    """心跳上报；设备不存在时按最小信息自动注册（保证首次遗漏注册也能上线）。
+
+    心跳不做验证码校验（老客户端不带 token 也要能续心跳），但设备还没有验证码时
+    会顺手签发并回传 —— 只在这一种情况下返回 token，避免知道 device_id 的人
+    通过心跳白拿别人的验证码。
+    """
     if kind not in VALID_KINDS:
         raise ValueError("未知设备类型")
 
@@ -181,7 +246,9 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
 
     device = await _get(db, device_id)
     now = datetime.now()
+    issued = ""
     if device is None:
+        issued = _new_token()
         device = Device(
             device_id=device_id,
             kind=kind,
@@ -191,9 +258,14 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
             version=str(payload.get("version") or ""),
             registered_at=now,
             last_heartbeat_at=now,
+            token=issued,
         )
         db.add(device)
     else:
+        if not _token_of(device):
+            # 无主记录（从未签发过验证码）：补发一次，设备侧落盘后即可 stop/rm
+            device.token = _new_token()
+            issued = device.token
         device.last_heartbeat_at = now
         # 真实客户端在心跳 → 接管此前的「手动注册」占位记录
         # （人工置离线的状态保留，由使用者自己切回在线）
@@ -208,6 +280,34 @@ async def heartbeat(db: AsyncSession, kind: str, payload: dict) -> dict:
         if port and port != device.port:
             device.port = port
 
+    await db.commit()
+    await db.refresh(device)
+    data = _to_dict(device)
+    if issued:
+        data["token"] = issued
+    return data
+
+
+async def stop_client(db: AsyncSession, kind: str, payload: dict) -> dict:
+    """设备主动下线：立即置离线，不必等心跳超时（心跳逻辑保持不变）。
+
+    只影响「在线状态」这一个维度：设备记录保留，重新 start 时 register 会清掉标记。
+    必须带对验证码，否则别的机器拿同名 device_id 就能把设备停掉。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError("未知设备类型")
+
+    device_id = str(payload.get("device_id") or "").strip()
+    if not device_id:
+        raise ValueError("device_id 不能为空")
+
+    device = await _get(db, device_id)
+    if device is None or device.kind != kind:
+        raise LookupError(f"{kind} 设备不存在：{device_id}")
+
+    _check_token(device, str(payload.get("token") or ""))
+
+    device.offline_forced = True
     await db.commit()
     await db.refresh(device)
     return _to_dict(device)
@@ -231,8 +331,9 @@ async def list_devices(db: AsyncSession, kind: str | None = None) -> dict:
 async def unregister(db: AsyncSession, kind: str, payload: dict) -> dict:
     """注销设备：删除设备记录，并级联清理它的负载分配（含手动绑定）。
 
-    与 register 对称；设备不存在时抛 LookupError（接口层转 404），
+    与 register 对称；设备不存在时抛 LookupError（接口层转 410），
     让调用方可以区分「已删除」和「服务异常」。
+    必须带对验证码，避免别的机器把同名设备删掉。
     """
     if kind not in VALID_KINDS:
         raise ValueError("未知设备类型")
@@ -244,6 +345,8 @@ async def unregister(db: AsyncSession, kind: str, payload: dict) -> dict:
     device = await _get(db, device_id)
     if device is None or device.kind != kind:
         raise LookupError(f"{kind} 设备不存在：{device_id}")
+
+    _check_token(device, str(payload.get("token") or ""))
 
     info = {"device_id": device.device_id, "kind": device.kind, "name": device.name}
 

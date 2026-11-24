@@ -36,3 +36,7 @@ class Device(Base):
     manual: Mapped[bool] = mapped_column(Boolean, default=False)
     # 人工强制离线（维护中）：为 True 时不参与负载分配，也不受心跳影响
     offline_forced: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 设备验证码：注册时由服务端签发，设备侧落盘。
+    # 主动下线（stop）与注销（rm）都要带上它，避免别的机器拿同名 device_id 乱停设备。
+    # 空串 = 老数据 / 手动登记，此时不做校验（向后兼容）。
+    token: Mapped[str] = mapped_column(String(64), default="")
